@@ -847,7 +847,7 @@ export default function EditCalendar({
           <div className='mt-6 text-sm text-gray-500 space-y-3'>
             <div>
               Share link:{' '}
-              <code className='bg-white px-2 py-1 rounded'>
+              <code className='bg-white px-2 py-1 rounded break-all'>
                 {typeof window !== 'undefined' ? window.location.origin : ''}
                 /share/{calendar.shareId}
               </code>
@@ -1603,7 +1603,7 @@ export default function EditCalendar({
 
           {/* Entry Editor */}
           {selectedDay !== null && (
-            <div onChangeCapture={(event) => { if (!(event.target as HTMLElement).hasAttribute('data-copy-control')) setEntryDirty(true); }} className='bg-white rounded-2xl shadow-lg p-6 border-2 border-red-200'>
+            <div onChangeCapture={(event) => { if (!(event.target as HTMLElement).hasAttribute('data-copy-control')) setEntryDirty(true); }} className='min-w-0 bg-white rounded-2xl shadow-lg p-6 border-2 border-red-200'>
               <p className='text-sm text-gray-600 mb-2' role='status'>{entryDirty ? 'Unsaved changes' : calendar.entries.some((entry) => entry.day === selectedDay) ? 'Saved' : 'New entry'}</p>
               <h3 className='text-2xl font-bold text-gray-800 mb-4'>
                 Day {selectedDay}
@@ -1697,10 +1697,11 @@ export default function EditCalendar({
                 </div>
 
                 <div>
-                  <label className='block text-sm font-medium text-gray-700 mb-2'>
+                  <label htmlFor='entry-title' className='block text-sm font-medium text-gray-700 mb-2'>
                     Title
                   </label>
                   <input
+                    id='entry-title'
                     type='text'
                     value={formData.title}
                     onChange={(e) =>
@@ -1869,10 +1870,11 @@ export default function EditCalendar({
 
                   <div className='grid grid-cols-2 gap-3'>
                     <div>
-                      <label className='block text-xs font-medium text-gray-600 mb-1'>
+                      <label htmlFor='entry-font-family' className='block text-xs font-medium text-gray-600 mb-1'>
                         Font Family
                       </label>
                       <select
+                        id='entry-font-family'
                         value={formData.fontFamily}
                         onChange={(e) =>
                           setFormData({
@@ -1906,10 +1908,11 @@ export default function EditCalendar({
                     </div>
 
                     <div>
-                      <label className='block text-xs font-medium text-gray-600 mb-1'>
+                      <label htmlFor='entry-font-size' className='block text-xs font-medium text-gray-600 mb-1'>
                         Font Size
                       </label>
                       <select
+                        id='entry-font-size'
                         value={formData.fontSize}
                         onChange={(e) =>
                           setFormData({ ...formData, fontSize: e.target.value })
@@ -1927,10 +1930,11 @@ export default function EditCalendar({
                     </div>
 
                     <div>
-                      <label className='block text-xs font-medium text-gray-600 mb-1'>
+                      <label htmlFor='entry-text-color' className='block text-xs font-medium text-gray-600 mb-1'>
                         Text Color
                       </label>
                       <input
+                        id='entry-text-color'
                         type='color'
                         value={formData.textColor}
                         onChange={(e) =>
@@ -1994,7 +1998,7 @@ export default function EditCalendar({
                       <label className='block text-xs font-medium text-gray-600 mb-1'>
                         Horizontal Alignment
                       </label>
-                      <div className='flex gap-2'>
+                      <div role='group' aria-label='Horizontal alignment' className='flex flex-wrap gap-2'>
                         {['left', 'center', 'right', 'justify'].map((align) => (
                           <button
                             key={align}
@@ -2003,7 +2007,7 @@ export default function EditCalendar({
                               { setFormData({ ...formData, textAlign: align }); setEntryDirty(true); }
                             }
                             aria-pressed={formData.textAlign === align}
-                            className={`flex-1 px-3 py-2 text-sm border rounded-lg transition ${
+                            className={`min-w-[4rem] flex-1 px-3 py-2 text-sm border rounded-lg transition ${
                               formData.textAlign === align
                                 ? 'bg-red-500 text-white border-red-500'
                                 : 'bg-white text-gray-700 border-gray-300 hover:border-red-300'
@@ -2019,7 +2023,7 @@ export default function EditCalendar({
                       <label className='block text-xs font-medium text-gray-600 mb-1'>
                         Vertical Alignment
                       </label>
-                      <div className='flex gap-2'>
+                      <div role='group' aria-label='Vertical alignment' className='flex flex-wrap gap-2'>
                         {[
                           { value: 'top', label: 'Top' },
                           { value: 'middle', label: 'Middle' },

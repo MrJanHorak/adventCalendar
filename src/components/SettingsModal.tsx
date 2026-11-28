@@ -81,6 +81,7 @@ export default function SettingsModal({ initialName }: Props) {
   return (
     <div>
       <button
+        aria-label='Account settings'
         onClick={() => setOpen(true)}
         className='flex items-center gap-2 text-gray-700 hover:text-gray-900 font-medium transition'
       >

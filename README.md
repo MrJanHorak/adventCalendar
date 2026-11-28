@@ -46,6 +46,17 @@ Follow the [step-by-step database migration guide](docs/DATABASE_MIGRATION.md) b
 - `npm run lint` runs ESLint.
 - `npm run build` generates the Prisma client and builds Next.js.
 
+### Isolated browser and migration test
+
+For a fuller local check, install the Playwright browser once, then run:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+This builds the app, starts an in-memory PostgreSQL-compatible test database, and uses dummy accounts. It checks fresh and existing-calendar migrations, signup, editing, formatting, sharing, mobile layout, future-door protection, and account deletion using a disposable test account. It does **not** connect to the `DATABASE_URL` in your `.env` or change your real database. First-time browser installation requires an internet connection. If your system needs extra Linux browser libraries, Playwright will report which ones are missing. This test is useful before deployment but does not replace checking your actual database's migration history or testing your hosting environment. GitHub Actions is configured to run the same checks for pushes and pull requests.
+
 ## Technology
 
 Next.js App Router, TypeScript, React, Tailwind CSS, NextAuth, Prisma, and PostgreSQL. Images are added with web links. Video embeds support YouTube and Vimeo.
