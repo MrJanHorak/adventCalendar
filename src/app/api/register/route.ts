@@ -5,17 +5,20 @@ import bcrypt from 'bcryptjs';
 export async function POST(req: NextRequest) {
   try {
     const { name, email, password } = await req.json();
-
-    if (!email || !password) {
-      return NextResponse.json(
-        { error: 'Email and password are required' },
-        { status: 400 }
-      );
+    if (typeof email !== 'string' || email.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return NextResponse.json({ error: 'Enter a valid email address' }, { status: 400 });
     }
+    if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+      return NextResponse.json({ error: 'Password must be at least 8 characters and no more than 72 UTF-8 bytes' }, { status: 400 });
+    }
+    if (name !== undefined && name !== null && (typeof name !== 'string' || name.length > 100)) {
+      return NextResponse.json({ error: 'Name must be 100 characters or fewer' }, { status: 400 });
+    }
+    const normalizedEmail = email.trim();
 
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({
-      where: { email },
+      where: { email: normalizedEmail },
     });
 
     if (existingUser) {
@@ -31,8 +34,8 @@ export async function POST(req: NextRequest) {
     // Create user
     const user = await prisma.user.create({
       data: {
-        name,
-        email,
+        name: typeof name === 'string' ? name.trim() : null,
+        email: normalizedEmail,
         password: hashedPassword,
       },
     });
@@ -46,7 +49,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error: 'Something went wrong',
-        details: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500 }
     );

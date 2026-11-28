@@ -82,7 +82,7 @@ export default async function Dashboard() {
         </div>
       </nav>
 
-      <main className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex-grow'>
+      <main className='w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex-grow'>
         <div className='flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8'>
           <h1 className='text-3xl sm:text-4xl font-bold text-gray-800'>
             My Calendars
@@ -145,7 +145,7 @@ export default async function Dashboard() {
             </div>
           </div>
         ) : (
-          <div className='grid gap-5 sm:gap-6 md:grid-cols-2 lg:grid-cols-3 justify-center'>
+          <div className='grid min-w-0 gap-5 sm:gap-6 md:grid-cols-2 lg:grid-cols-3 justify-center'>
             {calendars.map(
               (calendar: {
                 id: string;
@@ -156,7 +156,7 @@ export default async function Dashboard() {
               }) => (
                 <div
                   key={calendar.id}
-                  className='bg-white rounded-2xl shadow-lg p-4 sm:p-6 border-2 border-gray-100 hover:border-red-300 transition flex flex-col w-full max-w-[20.5rem] mx-auto sm:max-w-none sm:mx-0'
+                  className='min-w-0 bg-white rounded-2xl shadow-lg p-4 sm:p-6 border-2 border-gray-100 hover:border-red-300 transition flex flex-col w-full max-w-[20.5rem] mx-auto sm:max-w-none sm:mx-0'
                 >
                   <h3 className='text-base sm:text-xl font-bold text-gray-800 mb-2 truncate'>
                     {calendar.title}

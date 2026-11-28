@@ -1,11 +1,15 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { themePresets, getThemePreset, getButtonStyles } from '@/lib/themes';
 import { convertToEmbedUrl } from '@/lib/videoUtils';
+import { contrastRatio } from '@/lib/contrast';
+import { entryFontStack } from '@/lib/fonts';
+import { isSafeWebUrl } from '@/lib/safe-urls';
+import EntryContent from '@/components/EntryContent';
 import HelpModal from '@/components/HelpModal';
 import IdeasModal from '@/components/IdeasModal';
 import SnowfallDecoration from '@/components/decorations/SnowfallDecoration';
@@ -40,6 +44,7 @@ interface CalendarEntry {
   day: number;
   title: string;
   content: string | null;
+  contentFormat?: 'plain' | 'markdown';
   imageUrl: string | null;
   videoUrl: string | null;
   linkUrl: string | null;
@@ -70,6 +75,8 @@ interface CalendarEntry {
 interface Calendar {
   id: string;
   title: string;
+  seasonYear: number;
+  timeZone: string;
   description: string | null;
   shareId: string;
   entries: CalendarEntry[];
@@ -106,6 +113,39 @@ export default function EditCalendar({
   const [calendar, setCalendar] = useState<Calendar | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [entryDirty, setEntryDirty] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isDeletingEntry, setIsDeletingEntry] = useState(false);
+  const deletingRef = useRef(false);
+  const [copyTarget, setCopyTarget] = useState('');
+  const [styleTargets, setStyleTargets] = useState<number[]>([]);
+  const [applyingStyle, setApplyingStyle] = useState(false);
+
+  useEffect(() => {
+    if (!confirmDiscard && !confirmDelete) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const dialog = document.querySelector<HTMLElement>('[data-confirm-dialog]');
+    const controls = () => Array.from(dialog?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? []);
+    controls()[0]?.focus();
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !deletingRef.current) { setConfirmDelete(false); setConfirmDiscard(false); }
+      if (event.key !== 'Tab') return;
+      const items = controls();
+      if (!items.length) { event.preventDefault(); return; }
+      if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items[items.length - 1].focus(); }
+      else if (!event.shiftKey && document.activeElement === items[items.length - 1]) { event.preventDefault(); items[0].focus(); }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => { document.removeEventListener('keydown', handleKey); previous?.focus(); };
+  }, [confirmDelete, confirmDiscard]);
+
+  useEffect(() => {
+    if (!entryDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [entryDirty]);
   const [showThemeEditor, setShowThemeEditor] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showIdeas, setShowIdeas] = useState(false);
@@ -130,9 +170,10 @@ export default function EditCalendar({
     dateUnavailableColor: '#d1d5db',
     dateBorderRadius: '16px',
   });
-  const [formData, setFormData] = useState({
+  const [formData, setFormDataRaw] = useState({
     title: '',
     content: '',
+    contentFormat: 'markdown' as 'plain' | 'markdown',
     imageUrl: '',
     videoUrl: '',
     linkUrl: '',
@@ -159,8 +200,14 @@ export default function EditCalendar({
     decorationType: 'SNOW' as string | null,
     decorationOptions: { density: 0.6, speed: 1 } as DecorationOptions | null,
   });
+  const setFormData: typeof setFormDataRaw = (next) => { setFormDataRaw(next); setEntryDirty(true); };
+  const contentRef = useRef<HTMLTextAreaElement>(null);
+  const [previewContent, setPreviewContent] = useState(false);
+  const [inlineLink, setInlineLink] = useState('');
   const [copyFeedback, setCopyFeedback] = useState(false);
   const [calendarTitle, setCalendarTitle] = useState('');
+  const [seasonYear, setSeasonYear] = useState(new Date().getFullYear());
+  const [timeZone, setTimeZone] = useState('UTC');
   const [calendarDescription, setCalendarDescription] = useState('');
   const [isEditingCalendarDetails, setIsEditingCalendarDetails] =
     useState(false);
@@ -259,11 +306,19 @@ export default function EditCalendar({
   };
 
   const handleDayClick = (day: number) => {
+    if (entryDirty && day !== selectedDay) { showToast('Save or cancel the current entry before choosing another day.', 'error'); return; }
+    if (day === selectedDay) return;
+    setEntryDirty(false);
+    setCopyTarget('');
+    setStyleTargets([]);
+    setPreviewContent(false);
+    setInlineLink('');
     const entry = calendar?.entries.find((e) => e.day === day);
     if (entry) {
-      setFormData({
+      setFormDataRaw({
         title: entry.title,
         content: entry.content || '',
+        contentFormat: entry.contentFormat === 'markdown' ? 'markdown' : 'plain',
         imageUrl: entry.imageUrl || '',
         videoUrl: entry.videoUrl || '',
         linkUrl: entry.linkUrl || '',
@@ -299,9 +354,10 @@ export default function EditCalendar({
       setShowVideoField(!!entry.videoUrl);
       setShowLinkField(!!entry.linkUrl);
     } else {
-      setFormData({
+      setFormDataRaw({
         title: '',
         content: '',
+        contentFormat: 'markdown',
         imageUrl: '',
         videoUrl: '',
         linkUrl: '',
@@ -334,6 +390,42 @@ export default function EditCalendar({
     setSelectedDay(day);
   };
 
+  const applyEntryFormatting = async () => {
+    if (!calendar || selectedDay === null || entryDirty || styleTargets.length === 0) return;
+    setApplyingStyle(true);
+    try {
+      const response = await fetch(`/api/calendars/${calendar.id}/apply-entry-style`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceDay: selectedDay, targetDays: styleTargets }),
+      });
+      const result = await response.json();
+      if (!response.ok) { showToast(result.error || 'Could not apply formatting', 'error'); return; }
+      await fetchCalendar();
+      setStyleTargets([]);
+      showToast(`Formatting applied to ${result.updated} ${result.updated === 1 ? 'day' : 'days'}.`);
+    } catch { showToast('Could not apply formatting', 'error'); }
+    finally { setApplyingStyle(false); }
+  };
+
+  const wrapSelection = (before: string, after: string, placeholder: string) => {
+    const textarea = contentRef.current;
+    if (!textarea) return;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = formData.content.slice(start, end) || placeholder;
+    const content = formData.content.slice(0, start) + before + selected + after + formData.content.slice(end);
+    setFormData((previous) => ({ ...previous, content }));
+    setEntryDirty(true);
+    requestAnimationFrame(() => { textarea.focus(); textarea.setSelectionRange(start + before.length, start + before.length + selected.length); });
+  };
+
+  const insertInlineLink = () => {
+    if (!inlineLink.trim() || !isSafeWebUrl(inlineLink.trim())) { showToast('Enter a complete http or https link.', 'error'); return; }
+    const safeUrl = new URL(inlineLink.trim()).href.replace(/\)/g, '%29');
+    wrapSelection('[', `](${safeUrl})`, 'link text');
+    setInlineLink('');
+  };
+
   const handleSaveEntry = async () => {
     if (!calendar || selectedDay === null || !resolvedParams) return;
 
@@ -362,7 +454,7 @@ export default function EditCalendar({
     // Prepare data with converted video URL
     const dataToSave = {
       ...formData,
-      content: formData.content.trim() || null,
+      content: formData.content.trim() ? formData.content : null,
       imageUrl:
         showImageField && formData.imageUrl.trim()
           ? formData.imageUrl.trim()
@@ -404,6 +496,7 @@ export default function EditCalendar({
 
         await fetchCalendar();
         showToast('Entry saved successfully!');
+        setEntryDirty(false);
         setSelectedDay(null);
       } else {
         // Create new entry
@@ -426,6 +519,7 @@ export default function EditCalendar({
 
         await fetchCalendar();
         showToast('Entry created successfully!');
+        setEntryDirty(false);
         setSelectedDay(null);
       }
     } catch (error) {
@@ -442,20 +536,21 @@ export default function EditCalendar({
     const existingEntry = calendar.entries.find((e) => e.day === selectedDay);
     if (!existingEntry) return;
 
+    deletingRef.current = true;
+    setIsDeletingEntry(true);
     try {
       const response = await fetch(
         `/api/calendars/${resolvedParams.id}/entries/${existingEntry.id}`,
-        {
-          method: 'DELETE',
-        }
+        { method: 'DELETE' }
       );
-      if (response.ok) {
-        fetchCalendar();
-        setSelectedDay(null);
-      }
-    } catch (error) {
-      console.error('Error deleting entry:', error);
-    }
+      if (!response.ok) { showToast('Could not delete this entry. Please try again.', 'error'); return; }
+      await fetchCalendar();
+      setEntryDirty(false);
+      setConfirmDelete(false);
+      setSelectedDay(null);
+    } catch {
+      showToast('Could not delete this entry. Please try again.', 'error');
+    } finally { deletingRef.current = false; setIsDeletingEntry(false); }
   };
 
   const handleApplyPreset = (presetId: string) => {
@@ -632,10 +727,13 @@ export default function EditCalendar({
                 {calendar.description && (
                   <p className='text-gray-600 mb-4'>{calendar.description}</p>
                 )}
+                <p className='text-sm text-gray-600 mb-4'>Doors open in December {calendar.seasonYear}, at midnight {calendar.timeZone}. Past doors remain available.</p>
                 <button
                   type='button'
                   onClick={() => {
                     setCalendarTitle(calendar.title);
+                    setSeasonYear(calendar.seasonYear);
+                    setTimeZone(calendar.timeZone);
                     setCalendarDescription(calendar.description || '');
                     setIsEditingCalendarDetails(true);
                   }}
@@ -684,6 +782,11 @@ export default function EditCalendar({
                     />
                   </div>
                 </div>
+                <div className='grid sm:grid-cols-2 gap-4 mt-4'>
+                  <label className='text-sm font-medium text-gray-700'>Calendar year<input type='number' min={2000} max={2100} value={seasonYear} onChange={(e) => setSeasonYear(Number(e.target.value))} className='mt-2 w-full px-4 py-3 border-2 border-gray-200 rounded-lg' /></label>
+                  <label className='text-sm font-medium text-gray-700'>Opening time zone<input value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className='mt-2 w-full px-4 py-3 border-2 border-gray-200 rounded-lg' /></label>
+                  <p className='text-sm text-gray-600 sm:col-span-2'>Use an IANA time zone, such as America/New_York or UTC. Changing these settings changes when recipients can open doors.</p>
+                </div>
                 <div className='mt-4 flex gap-3'>
                   <button
                     type='button'
@@ -696,6 +799,8 @@ export default function EditCalendar({
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
                               title: calendarTitle,
+                              seasonYear,
+                              timeZone,
                               description: calendarDescription,
                             }),
                           }
@@ -718,7 +823,7 @@ export default function EditCalendar({
                             'error'
                           );
                         }
-                      } catch (e) {
+                      } catch {
                         showToast('Network error while saving', 'error');
                       }
                     }}
@@ -742,7 +847,7 @@ export default function EditCalendar({
           <div className='mt-6 text-sm text-gray-500 space-y-3'>
             <div>
               Share link:{' '}
-              <code className='bg-white px-2 py-1 rounded'>
+              <code className='bg-white px-2 py-1 rounded break-all'>
                 {typeof window !== 'undefined' ? window.location.origin : ''}
                 /share/{calendar.shareId}
               </code>
@@ -1333,6 +1438,9 @@ export default function EditCalendar({
                         </p>
                       </div>
                     </div>
+                    {([themeData.datePrimaryColor, themeData.dateOpenedPrimaryColor, ...(themeData.dateButtonStyle === 'gradient' ? [themeData.dateSecondaryColor, themeData.dateOpenedSecondaryColor] : [])].some((background) => (contrastRatio(themeData.dateTextColor, background) ?? 0) < 4.5)) && (
+                      <p className='mt-3 text-sm text-amber-900' role='status'>Some door text may be difficult to read. Choose text and background colors with stronger contrast; test both ends of each gradient.</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1469,6 +1577,7 @@ export default function EditCalendar({
             <h2 className='text-2xl font-bold text-gray-800 mb-4'>
               Calendar Days
             </h2>
+            <p className='text-gray-700 mb-4'>{calendar.entries.length} of 25 doors ready. {calendar.entries.length < 25 ? 'Add entries to the remaining days before sharing.' : 'Your calendar is ready to preview and share.'}</p>
             <div className='grid grid-cols-5 gap-3'>
               {Array.from({ length: 25 }, (_, i) => i + 1).map((day) => {
                 const hasEntry = calendar.entries.some((e) => e.day === day);
@@ -1476,6 +1585,7 @@ export default function EditCalendar({
                   <button
                     key={day}
                     onClick={() => handleDayClick(day)}
+                    aria-label={`Day ${day}: ${hasEntry ? 'ready' : 'empty'}`}
                     className={`aspect-square rounded-lg font-bold text-lg transition ${
                       selectedDay === day
                         ? 'bg-red-500 text-white'
@@ -1493,11 +1603,45 @@ export default function EditCalendar({
 
           {/* Entry Editor */}
           {selectedDay !== null && (
-            <div className='bg-white rounded-2xl shadow-lg p-6 border-2 border-red-200'>
+            <div onChangeCapture={(event) => { if (!(event.target as HTMLElement).hasAttribute('data-copy-control')) setEntryDirty(true); }} className='min-w-0 bg-white rounded-2xl shadow-lg p-6 border-2 border-red-200'>
+              <p className='text-sm text-gray-600 mb-2' role='status'>{entryDirty ? 'Unsaved changes' : calendar.entries.some((entry) => entry.day === selectedDay) ? 'Saved' : 'New entry'}</p>
               <h3 className='text-2xl font-bold text-gray-800 mb-4'>
                 Day {selectedDay}
               </h3>
 
+              {calendar.entries.some((entry) => entry.day === selectedDay) && (
+                <div className='mb-5 rounded-lg border border-gray-200 bg-gray-50 p-4'>
+                  <label htmlFor='copy-day' className='block text-sm font-medium text-gray-700'>Copy this saved entry to an empty day</label>
+                  <div className='mt-2 flex flex-wrap gap-2'>
+                    <select id='copy-day' data-copy-control value={copyTarget} onChange={(event) => setCopyTarget(event.target.value)} className='rounded-lg border border-gray-400 bg-white px-3 py-2'>
+                      <option value=''>Choose a day</option>
+                      {Array.from({ length: 25 }, (_, index) => index + 1).filter((day) => !calendar.entries.some((entry) => entry.day === day)).map((day) => <option key={day} value={day}>Day {day}</option>)}
+                    </select>
+                    <button type='button' disabled={!copyTarget || entryDirty} onClick={() => { setSelectedDay(Number(copyTarget)); setCopyTarget(''); setEntryDirty(true); showToast('Copy ready. Review and save the new day.'); }} className='rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50'>Copy entry</button>
+                  </div>
+                  <p className='mt-2 text-xs text-gray-600'>Save current changes first. The copy includes content and styling and is not saved until you select Save Entry.</p>
+                </div>
+              )}
+              {calendar.entries.some((entry) => entry.day === selectedDay) && calendar.entries.length > 1 && (
+                <details className='mb-5 rounded-lg border border-gray-200 bg-gray-50 p-4'>
+                  <summary className='cursor-pointer font-medium text-gray-800'>Apply this day’s formatting to other saved days</summary>
+                  <p className='mt-2 text-sm text-gray-700'>Text, media, links, and decorations stay unchanged. This updates formatting immediately.</p>
+                  <fieldset className='mt-3' disabled={entryDirty || applyingStyle}>
+                    <legend className='text-sm font-medium text-gray-700'>Choose days</legend>
+                    <div className='mt-2 flex flex-wrap gap-2'>
+                      {calendar.entries.filter((entry) => entry.day !== selectedDay).sort((a, b) => a.day - b.day).map((entry) => (
+                        <label key={entry.day} className='rounded border border-gray-300 bg-white px-2 py-1 text-sm'>
+                          <input data-copy-control type='checkbox' checked={styleTargets.includes(entry.day)} onChange={(event) => setStyleTargets((days) => event.target.checked ? [...days, entry.day] : days.filter((day) => day !== entry.day))} /> Day {entry.day}
+                        </label>
+                      ))}
+                    </div>
+                    <button type='button' onClick={applyEntryFormatting} disabled={!styleTargets.length || entryDirty || applyingStyle} className='mt-3 rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50'>
+                      {applyingStyle ? 'Applying…' : `Apply to ${styleTargets.length} ${styleTargets.length === 1 ? 'day' : 'days'}`}
+                    </button>
+                  </fieldset>
+                  {entryDirty && <p className='mt-2 text-sm text-amber-900'>Save this day before applying its formatting.</p>}
+                </details>
+              )}
               <div className='space-y-4'>
                 {/* Entry Controls */}
                 <div className='space-y-4'>
@@ -1518,7 +1662,7 @@ export default function EditCalendar({
                     </label>
                     <button
                       type='button'
-                      onClick={() => setShowImageField((v) => !v)}
+                      onClick={() => { setShowImageField((v) => !v); setEntryDirty(true); }}
                       className={`px-3 py-2 border-2 rounded-lg text-sm font-medium transition ${
                         showImageField
                           ? 'border-green-500 bg-green-50'
@@ -1529,7 +1673,7 @@ export default function EditCalendar({
                     </button>
                     <button
                       type='button'
-                      onClick={() => setShowVideoField((v) => !v)}
+                      onClick={() => { setShowVideoField((v) => !v); setEntryDirty(true); }}
                       className={`px-3 py-2 border-2 rounded-lg text-sm font-medium transition ${
                         showVideoField
                           ? 'border-blue-500 bg-blue-50'
@@ -1540,7 +1684,7 @@ export default function EditCalendar({
                     </button>
                     <button
                       type='button'
-                      onClick={() => setShowLinkField((v) => !v)}
+                      onClick={() => { setShowLinkField((v) => !v); setEntryDirty(true); }}
                       className={`px-3 py-2 border-2 rounded-lg text-sm font-medium transition ${
                         showLinkField
                           ? 'border-purple-500 bg-purple-50'
@@ -1553,10 +1697,11 @@ export default function EditCalendar({
                 </div>
 
                 <div>
-                  <label className='block text-sm font-medium text-gray-700 mb-2'>
+                  <label htmlFor='entry-title' className='block text-sm font-medium text-gray-700 mb-2'>
                     Title
                   </label>
                   <input
+                    id='entry-title'
                     type='text'
                     value={formData.title}
                     onChange={(e) =>
@@ -1568,9 +1713,23 @@ export default function EditCalendar({
                 </div>
 
                 <div>
-                  <label className='block text-sm font-medium text-gray-700 mb-2'>
-                    Content
-                  </label>
+                  <label htmlFor='entry-content' className='block text-sm font-medium text-gray-700 mb-2'>Message</label>
+                  <label htmlFor='content-format' className='block text-sm text-gray-700 mb-1'>Text format</label>
+                  <select id='content-format' value={formData.contentFormat} onChange={(event) => { setFormData({ ...formData, contentFormat: event.target.value as 'plain' | 'markdown' }); setEntryDirty(true); }} className='rounded-lg border border-gray-400 bg-white px-3 py-2 text-gray-900'>
+                    <option value='plain'>Plain text</option><option value='markdown'>Formatted text (Markdown)</option>
+                  </select>
+                  <p className='mt-1 text-xs text-gray-600'>Existing messages stay plain text unless you change this setting. Alignment below applies to the whole message.</p>
+                  {formData.contentFormat === 'markdown' && (
+                    <div className='my-3 rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-2'>
+                      <div className='flex flex-wrap gap-2' role='group' aria-label='Message formatting'>
+                        <button type='button' disabled={previewContent} onClick={() => wrapSelection('**', '**', 'bold text')} className='rounded border border-gray-400 bg-white px-3 py-2 font-bold disabled:opacity-50' aria-label='Bold selected text'>B</button>
+                        <button type='button' disabled={previewContent} onClick={() => wrapSelection('*', '*', 'italic text')} className='rounded border border-gray-400 bg-white px-3 py-2 italic disabled:opacity-50' aria-label='Italicize selected text'>I</button>
+                        <button type='button' onClick={() => setPreviewContent(!previewContent)} aria-pressed={previewContent} className='rounded border border-blue-600 bg-white px-3 py-2 text-blue-800'>{previewContent ? 'Write' : 'Preview'}</button>
+                      </div>
+                      {!previewContent && <div className='flex flex-wrap gap-2'><label htmlFor='inline-link' className='sr-only'>Link URL</label><input id='inline-link' data-copy-control type='url' value={inlineLink} onChange={(event) => setInlineLink(event.target.value)} placeholder='https://example.com' className='min-w-0 flex-1 rounded border border-gray-400 bg-white px-3 py-2 text-gray-900' /><button type='button' onClick={insertInlineLink} className='rounded border border-gray-400 bg-white px-3 py-2'>Add link</button></div>}
+                      <p className='text-xs text-gray-600'>Select text before using a button. Links must start with http:// or https://.</p>
+                    </div>
+                  )}
                   <div
                     className='w-full overflow-hidden relative'
                     style={{
@@ -1692,30 +1851,13 @@ export default function EditCalendar({
                         minHeight: '250px',
                       }}
                     >
-                      <textarea
-                        value={formData.content}
-                        onChange={(e) =>
-                          setFormData({ ...formData, content: e.target.value })
-                        }
-                        placeholder='Enter your message, poem, or description'
-                        className='w-full bg-transparent focus:outline-none resize-none border-0'
-                        style={{
-                          fontFamily: formData.fontFamily,
-                          fontSize: formData.fontSize,
-                          color: formData.textColor,
-                          textAlign: formData.textAlign as
-                            | 'left'
-                            | 'center'
-                            | 'right'
-                            | 'justify',
-                          padding: formData.padding,
-                          outline: 'none',
-                          ...(formData.isPoem && {
-                            fontStyle: 'italic',
-                            lineHeight: '1.75',
-                          }),
-                        }}
-                      />
+                      <div style={{ fontFamily: entryFontStack(formData.fontFamily), fontSize: formData.fontSize, color: formData.textColor, textAlign: formData.textAlign as 'left' | 'center' | 'right' | 'justify', padding: formData.padding, ...(formData.isPoem && { fontStyle: 'italic', lineHeight: '1.75' }) }}>
+                        {previewContent && formData.contentFormat === 'markdown' ? (
+                          <div aria-label='Message preview'><EntryContent content={formData.content} format={formData.contentFormat} /></div>
+                        ) : (
+                          <textarea id='entry-content' ref={contentRef} value={formData.content} onChange={(event) => setFormData({ ...formData, content: event.target.value })} placeholder='Enter your message, poem, or description' className='w-full min-h-40 bg-transparent focus:outline-none resize-y border-0' style={{ font: 'inherit', color: 'inherit', textAlign: 'inherit' }} />
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1728,10 +1870,11 @@ export default function EditCalendar({
 
                   <div className='grid grid-cols-2 gap-3'>
                     <div>
-                      <label className='block text-xs font-medium text-gray-600 mb-1'>
+                      <label htmlFor='entry-font-family' className='block text-xs font-medium text-gray-600 mb-1'>
                         Font Family
                       </label>
                       <select
+                        id='entry-font-family'
                         value={formData.fontFamily}
                         onChange={(e) =>
                           setFormData({
@@ -1741,7 +1884,12 @@ export default function EditCalendar({
                         }
                         className='w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:border-red-400 focus:outline-none'
                       >
-                        <option value='Inter'>Inter (Default)</option>
+                        <optgroup label='Included fonts — consistent on devices'>
+                        <option value='Inter'>Doorly Sans</option>
+                        <option value='Lora'>Doorly Serif</option>
+                        <option value='JetBrains Mono'>Doorly Mono</option>
+                        </optgroup>
+                        <optgroup label='Device fonts — appearance may vary'>
                         <option value='serif'>Serif</option>
                         <option value='Georgia'>Georgia</option>
                         <option value='Times New Roman'>Times New Roman</option>
@@ -1754,14 +1902,17 @@ export default function EditCalendar({
                         <option value='Arial'>Arial</option>
                         <option value='Verdana'>Verdana</option>
                         <option value='Trebuchet MS'>Trebuchet MS</option>
+                        </optgroup>
                       </select>
+                      <p className='mt-1 text-xs text-gray-600'>Included fonts are supplied by Doorly; device fonts depend on the viewer’s device.</p>
                     </div>
 
                     <div>
-                      <label className='block text-xs font-medium text-gray-600 mb-1'>
+                      <label htmlFor='entry-font-size' className='block text-xs font-medium text-gray-600 mb-1'>
                         Font Size
                       </label>
                       <select
+                        id='entry-font-size'
                         value={formData.fontSize}
                         onChange={(e) =>
                           setFormData({ ...formData, fontSize: e.target.value })
@@ -1779,10 +1930,11 @@ export default function EditCalendar({
                     </div>
 
                     <div>
-                      <label className='block text-xs font-medium text-gray-600 mb-1'>
+                      <label htmlFor='entry-text-color' className='block text-xs font-medium text-gray-600 mb-1'>
                         Text Color
                       </label>
                       <input
+                        id='entry-text-color'
                         type='color'
                         value={formData.textColor}
                         onChange={(e) =>
@@ -1846,15 +1998,16 @@ export default function EditCalendar({
                       <label className='block text-xs font-medium text-gray-600 mb-1'>
                         Horizontal Alignment
                       </label>
-                      <div className='flex gap-2'>
+                      <div role='group' aria-label='Horizontal alignment' className='flex flex-wrap gap-2'>
                         {['left', 'center', 'right', 'justify'].map((align) => (
                           <button
                             key={align}
                             type='button'
                             onClick={() =>
-                              setFormData({ ...formData, textAlign: align })
+                              { setFormData({ ...formData, textAlign: align }); setEntryDirty(true); }
                             }
-                            className={`flex-1 px-3 py-2 text-sm border rounded-lg transition ${
+                            aria-pressed={formData.textAlign === align}
+                            className={`min-w-[4rem] flex-1 px-3 py-2 text-sm border rounded-lg transition ${
                               formData.textAlign === align
                                 ? 'bg-red-500 text-white border-red-500'
                                 : 'bg-white text-gray-700 border-gray-300 hover:border-red-300'
@@ -1870,7 +2023,7 @@ export default function EditCalendar({
                       <label className='block text-xs font-medium text-gray-600 mb-1'>
                         Vertical Alignment
                       </label>
-                      <div className='flex gap-2'>
+                      <div role='group' aria-label='Vertical alignment' className='flex flex-wrap gap-2'>
                         {[
                           { value: 'top', label: 'Top' },
                           { value: 'middle', label: 'Middle' },
@@ -1879,12 +2032,11 @@ export default function EditCalendar({
                           <button
                             key={align.value}
                             type='button'
-                            onClick={() =>
-                              setFormData({
-                                ...formData,
-                                verticalAlign: align.value,
-                              })
-                            }
+                            onClick={() => {
+                              setFormData({ ...formData, verticalAlign: align.value });
+                              setEntryDirty(true);
+                            }}
+                            aria-pressed={formData.verticalAlign === align.value}
                             className={`flex-1 px-3 py-2 text-sm border rounded-lg transition ${
                               formData.verticalAlign === align.value
                                 ? 'bg-red-500 text-white border-red-500'
@@ -3371,14 +3523,14 @@ export default function EditCalendar({
                   </button>
                   {calendar.entries.some((e) => e.day === selectedDay) && (
                     <button
-                      onClick={handleDeleteEntry}
+                      onClick={() => setConfirmDelete(true)}
                       className='flex-1 bg-red-500 text-white py-3 rounded-lg hover:bg-red-600 transition font-semibold'
                     >
                       Delete
                     </button>
                   )}
                   <button
-                    onClick={() => setSelectedDay(null)}
+                    onClick={() => entryDirty ? setConfirmDiscard(true) : setSelectedDay(null)}
                     className='bg-gray-200 text-gray-700 px-6 py-3 rounded-lg hover:bg-gray-300 transition font-semibold'
                   >
                     Cancel
@@ -3390,6 +3542,30 @@ export default function EditCalendar({
         </div>
       </main>
 
+      {confirmDelete && (
+        <div className='fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4'>
+          <div data-confirm-dialog role='dialog' aria-modal='true' aria-labelledby='delete-entry-title' className='bg-white rounded-2xl shadow-xl p-6 max-w-md w-full'>
+            <h2 id='delete-entry-title' className='text-xl font-bold text-gray-900'>Delete this day?</h2>
+            <p className='mt-2 text-gray-700'>The saved entry and any unsaved changes will be removed.</p>
+            <div className='mt-5 flex gap-3'>
+              <button type='button' disabled={isDeletingEntry} onClick={() => setConfirmDelete(false)} className='rounded-lg border border-gray-400 px-4 py-2'>Keep entry</button>
+              <button type='button' disabled={isDeletingEntry} onClick={handleDeleteEntry} className='rounded-lg bg-red-700 text-white px-4 py-2 disabled:opacity-50'>{isDeletingEntry ? 'Deleting…' : 'Delete entry'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDiscard && (
+        <div className='fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4'>
+          <div data-confirm-dialog role='dialog' aria-modal='true' aria-labelledby='discard-title' className='bg-white rounded-2xl shadow-xl p-6 max-w-md w-full'>
+            <h2 id='discard-title' className='text-xl font-bold text-gray-900'>Discard unsaved changes?</h2>
+            <p className='mt-2 text-gray-700'>Your changes to this day have not been saved.</p>
+            <div className='mt-5 flex gap-3'>
+              <button type='button' onClick={() => setConfirmDiscard(false)} className='rounded-lg border border-gray-400 px-4 py-2'>Keep editing</button>
+              <button type='button' onClick={() => { setEntryDirty(false); setConfirmDiscard(false); setSelectedDay(null); }} className='rounded-lg bg-red-700 text-white px-4 py-2'>Discard changes</button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Toast Notification */}
       {toast.show && (
         <div
