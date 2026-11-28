@@ -18,6 +18,7 @@ export async function PATCH(
     const {
       title,
       content,
+      contentFormat,
       imageUrl,
       videoUrl,
       linkUrl,
@@ -45,6 +46,10 @@ export async function PATCH(
       decorationOptions,
     } = await req.json();
 
+    if (contentFormat !== undefined && contentFormat !== 'plain' && contentFormat !== 'markdown') {
+      return NextResponse.json({ error: 'Invalid content format' }, { status: 400 });
+    }
+
     if (!isSafeWebUrl(imageUrl) || !isSafeWebUrl(linkUrl) || !isSafeVideoUrl(videoUrl)) {
       return NextResponse.json({ error: 'Use a valid web link and a supported YouTube or Vimeo video.' }, { status: 400 });
     }
@@ -67,6 +72,7 @@ export async function PATCH(
     const updateData: any = {};
     if (title !== undefined) updateData.title = title;
     if (content !== undefined) updateData.content = content;
+    if (contentFormat !== undefined) updateData.contentFormat = contentFormat;
     if (imageUrl !== undefined) updateData.imageUrl = imageUrl;
     if (videoUrl !== undefined) updateData.videoUrl = videoUrl;
     if (linkUrl !== undefined) updateData.linkUrl = linkUrl;

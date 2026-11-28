@@ -19,6 +19,7 @@ export async function POST(
       day,
       title,
       content,
+      contentFormat,
       imageUrl,
       videoUrl,
       linkUrl,
@@ -45,6 +46,10 @@ export async function POST(
       decorationType,
       decorationOptions,
     } = await req.json();
+
+    if (contentFormat !== undefined && contentFormat !== 'plain' && contentFormat !== 'markdown') {
+      return NextResponse.json({ error: 'Invalid content format' }, { status: 400 });
+    }
 
     if (!isSafeWebUrl(imageUrl) || !isSafeWebUrl(linkUrl) || !isSafeVideoUrl(videoUrl)) {
       return NextResponse.json({ error: 'Use a valid web link and a supported YouTube or Vimeo video.' }, { status: 400 });
@@ -96,6 +101,7 @@ export async function POST(
         day,
         title,
         content,
+        contentFormat: contentFormat || 'plain',
         imageUrl,
         videoUrl,
         linkUrl,

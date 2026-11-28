@@ -51,6 +51,7 @@ test('only formatting is applied and only when all targets exist', async () => {
   assert.equal(owner.update().data.isPoem, true);
   assert.equal('title' in owner.update().data, false);
   assert.equal('content' in owner.update().data, false);
+  assert.equal('contentFormat' in owner.update().data, false);
   assert.equal('imageUrl' in owner.update().data, false);
   assert.equal('decorationType' in owner.update().data, false);
 });

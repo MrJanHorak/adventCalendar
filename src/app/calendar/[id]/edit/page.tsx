@@ -7,6 +7,9 @@ import Image from 'next/image';
 import { themePresets, getThemePreset, getButtonStyles } from '@/lib/themes';
 import { convertToEmbedUrl } from '@/lib/videoUtils';
 import { contrastRatio } from '@/lib/contrast';
+import { entryFontStack } from '@/lib/fonts';
+import { isSafeWebUrl } from '@/lib/safe-urls';
+import EntryContent from '@/components/EntryContent';
 import HelpModal from '@/components/HelpModal';
 import IdeasModal from '@/components/IdeasModal';
 import SnowfallDecoration from '@/components/decorations/SnowfallDecoration';
@@ -41,6 +44,7 @@ interface CalendarEntry {
   day: number;
   title: string;
   content: string | null;
+  contentFormat?: 'plain' | 'markdown';
   imageUrl: string | null;
   videoUrl: string | null;
   linkUrl: string | null;
@@ -166,9 +170,10 @@ export default function EditCalendar({
     dateUnavailableColor: '#d1d5db',
     dateBorderRadius: '16px',
   });
-  const [formData, setFormData] = useState({
+  const [formData, setFormDataRaw] = useState({
     title: '',
     content: '',
+    contentFormat: 'markdown' as 'plain' | 'markdown',
     imageUrl: '',
     videoUrl: '',
     linkUrl: '',
@@ -195,6 +200,10 @@ export default function EditCalendar({
     decorationType: 'SNOW' as string | null,
     decorationOptions: { density: 0.6, speed: 1 } as DecorationOptions | null,
   });
+  const setFormData: typeof setFormDataRaw = (next) => { setFormDataRaw(next); setEntryDirty(true); };
+  const contentRef = useRef<HTMLTextAreaElement>(null);
+  const [previewContent, setPreviewContent] = useState(false);
+  const [inlineLink, setInlineLink] = useState('');
   const [copyFeedback, setCopyFeedback] = useState(false);
   const [calendarTitle, setCalendarTitle] = useState('');
   const [seasonYear, setSeasonYear] = useState(new Date().getFullYear());
@@ -302,11 +311,14 @@ export default function EditCalendar({
     setEntryDirty(false);
     setCopyTarget('');
     setStyleTargets([]);
+    setPreviewContent(false);
+    setInlineLink('');
     const entry = calendar?.entries.find((e) => e.day === day);
     if (entry) {
-      setFormData({
+      setFormDataRaw({
         title: entry.title,
         content: entry.content || '',
+        contentFormat: entry.contentFormat === 'markdown' ? 'markdown' : 'plain',
         imageUrl: entry.imageUrl || '',
         videoUrl: entry.videoUrl || '',
         linkUrl: entry.linkUrl || '',
@@ -342,9 +354,10 @@ export default function EditCalendar({
       setShowVideoField(!!entry.videoUrl);
       setShowLinkField(!!entry.linkUrl);
     } else {
-      setFormData({
+      setFormDataRaw({
         title: '',
         content: '',
+        contentFormat: 'markdown',
         imageUrl: '',
         videoUrl: '',
         linkUrl: '',
@@ -394,6 +407,25 @@ export default function EditCalendar({
     finally { setApplyingStyle(false); }
   };
 
+  const wrapSelection = (before: string, after: string, placeholder: string) => {
+    const textarea = contentRef.current;
+    if (!textarea) return;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = formData.content.slice(start, end) || placeholder;
+    const content = formData.content.slice(0, start) + before + selected + after + formData.content.slice(end);
+    setFormData((previous) => ({ ...previous, content }));
+    setEntryDirty(true);
+    requestAnimationFrame(() => { textarea.focus(); textarea.setSelectionRange(start + before.length, start + before.length + selected.length); });
+  };
+
+  const insertInlineLink = () => {
+    if (!inlineLink.trim() || !isSafeWebUrl(inlineLink.trim())) { showToast('Enter a complete http or https link.', 'error'); return; }
+    const safeUrl = new URL(inlineLink.trim()).href.replace(/\)/g, '%29');
+    wrapSelection('[', `](${safeUrl})`, 'link text');
+    setInlineLink('');
+  };
+
   const handleSaveEntry = async () => {
     if (!calendar || selectedDay === null || !resolvedParams) return;
 
@@ -422,7 +454,7 @@ export default function EditCalendar({
     // Prepare data with converted video URL
     const dataToSave = {
       ...formData,
-      content: formData.content.trim() || null,
+      content: formData.content.trim() ? formData.content : null,
       imageUrl:
         showImageField && formData.imageUrl.trim()
           ? formData.imageUrl.trim()
@@ -1680,9 +1712,23 @@ export default function EditCalendar({
                 </div>
 
                 <div>
-                  <label className='block text-sm font-medium text-gray-700 mb-2'>
-                    Content
-                  </label>
+                  <label htmlFor='entry-content' className='block text-sm font-medium text-gray-700 mb-2'>Message</label>
+                  <label htmlFor='content-format' className='block text-sm text-gray-700 mb-1'>Text format</label>
+                  <select id='content-format' value={formData.contentFormat} onChange={(event) => { setFormData({ ...formData, contentFormat: event.target.value as 'plain' | 'markdown' }); setEntryDirty(true); }} className='rounded-lg border border-gray-400 bg-white px-3 py-2 text-gray-900'>
+                    <option value='plain'>Plain text</option><option value='markdown'>Formatted text (Markdown)</option>
+                  </select>
+                  <p className='mt-1 text-xs text-gray-600'>Existing messages stay plain text unless you change this setting. Alignment below applies to the whole message.</p>
+                  {formData.contentFormat === 'markdown' && (
+                    <div className='my-3 rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-2'>
+                      <div className='flex flex-wrap gap-2' role='group' aria-label='Message formatting'>
+                        <button type='button' disabled={previewContent} onClick={() => wrapSelection('**', '**', 'bold text')} className='rounded border border-gray-400 bg-white px-3 py-2 font-bold disabled:opacity-50' aria-label='Bold selected text'>B</button>
+                        <button type='button' disabled={previewContent} onClick={() => wrapSelection('*', '*', 'italic text')} className='rounded border border-gray-400 bg-white px-3 py-2 italic disabled:opacity-50' aria-label='Italicize selected text'>I</button>
+                        <button type='button' onClick={() => setPreviewContent(!previewContent)} aria-pressed={previewContent} className='rounded border border-blue-600 bg-white px-3 py-2 text-blue-800'>{previewContent ? 'Write' : 'Preview'}</button>
+                      </div>
+                      {!previewContent && <div className='flex flex-wrap gap-2'><label htmlFor='inline-link' className='sr-only'>Link URL</label><input id='inline-link' data-copy-control type='url' value={inlineLink} onChange={(event) => setInlineLink(event.target.value)} placeholder='https://example.com' className='min-w-0 flex-1 rounded border border-gray-400 bg-white px-3 py-2 text-gray-900' /><button type='button' onClick={insertInlineLink} className='rounded border border-gray-400 bg-white px-3 py-2'>Add link</button></div>}
+                      <p className='text-xs text-gray-600'>Select text before using a button. Links must start with http:// or https://.</p>
+                    </div>
+                  )}
                   <div
                     className='w-full overflow-hidden relative'
                     style={{
@@ -1804,30 +1850,13 @@ export default function EditCalendar({
                         minHeight: '250px',
                       }}
                     >
-                      <textarea
-                        value={formData.content}
-                        onChange={(e) =>
-                          setFormData({ ...formData, content: e.target.value })
-                        }
-                        placeholder='Enter your message, poem, or description'
-                        className='w-full bg-transparent focus:outline-none resize-none border-0'
-                        style={{
-                          fontFamily: formData.fontFamily,
-                          fontSize: formData.fontSize,
-                          color: formData.textColor,
-                          textAlign: formData.textAlign as
-                            | 'left'
-                            | 'center'
-                            | 'right'
-                            | 'justify',
-                          padding: formData.padding,
-                          outline: 'none',
-                          ...(formData.isPoem && {
-                            fontStyle: 'italic',
-                            lineHeight: '1.75',
-                          }),
-                        }}
-                      />
+                      <div style={{ fontFamily: entryFontStack(formData.fontFamily), fontSize: formData.fontSize, color: formData.textColor, textAlign: formData.textAlign as 'left' | 'center' | 'right' | 'justify', padding: formData.padding, ...(formData.isPoem && { fontStyle: 'italic', lineHeight: '1.75' }) }}>
+                        {previewContent && formData.contentFormat === 'markdown' ? (
+                          <div aria-label='Message preview'><EntryContent content={formData.content} format={formData.contentFormat} /></div>
+                        ) : (
+                          <textarea id='entry-content' ref={contentRef} value={formData.content} onChange={(event) => setFormData({ ...formData, content: event.target.value })} placeholder='Enter your message, poem, or description' className='w-full min-h-40 bg-transparent focus:outline-none resize-y border-0' style={{ font: 'inherit', color: 'inherit', textAlign: 'inherit' }} />
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1853,7 +1882,12 @@ export default function EditCalendar({
                         }
                         className='w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:border-red-400 focus:outline-none'
                       >
-                        <option value='Inter'>Inter (Default)</option>
+                        <optgroup label='Included fonts — consistent on devices'>
+                        <option value='Inter'>Doorly Sans</option>
+                        <option value='Lora'>Doorly Serif</option>
+                        <option value='JetBrains Mono'>Doorly Mono</option>
+                        </optgroup>
+                        <optgroup label='Device fonts — appearance may vary'>
                         <option value='serif'>Serif</option>
                         <option value='Georgia'>Georgia</option>
                         <option value='Times New Roman'>Times New Roman</option>
@@ -1866,7 +1900,9 @@ export default function EditCalendar({
                         <option value='Arial'>Arial</option>
                         <option value='Verdana'>Verdana</option>
                         <option value='Trebuchet MS'>Trebuchet MS</option>
+                        </optgroup>
                       </select>
+                      <p className='mt-1 text-xs text-gray-600'>Included fonts are supplied by Doorly; device fonts depend on the viewer’s device.</p>
                     </div>
 
                     <div>
@@ -1964,8 +2000,9 @@ export default function EditCalendar({
                             key={align}
                             type='button'
                             onClick={() =>
-                              setFormData({ ...formData, textAlign: align })
+                              { setFormData({ ...formData, textAlign: align }); setEntryDirty(true); }
                             }
+                            aria-pressed={formData.textAlign === align}
                             className={`flex-1 px-3 py-2 text-sm border rounded-lg transition ${
                               formData.textAlign === align
                                 ? 'bg-red-500 text-white border-red-500'
@@ -1991,12 +2028,11 @@ export default function EditCalendar({
                           <button
                             key={align.value}
                             type='button'
-                            onClick={() =>
-                              setFormData({
-                                ...formData,
-                                verticalAlign: align.value,
-                              })
-                            }
+                            onClick={() => {
+                              setFormData({ ...formData, verticalAlign: align.value });
+                              setEntryDirty(true);
+                            }}
+                            aria-pressed={formData.verticalAlign === align.value}
                             className={`flex-1 px-3 py-2 text-sm border rounded-lg transition ${
                               formData.verticalAlign === align.value
                                 ? 'bg-red-500 text-white border-red-500'

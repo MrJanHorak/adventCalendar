@@ -68,6 +68,7 @@ model CalendarEntry {
   day             Int      // 1-25
   title           String
   content         String?  @db.Text
+  contentFormat   String   @default("plain")
   imageUrl        String?
   videoUrl        String?
   linkUrl         String?

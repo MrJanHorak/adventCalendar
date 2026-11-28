@@ -29,6 +29,8 @@ For a local development database, `npx prisma migrate dev` can apply migrations.
 3. Add entries to the days you want to share. The editor shows how many are ready. You can copy a saved entry to an empty day or apply one saved day's formatting to other saved days; bulk formatting leaves their content, media, links, and decorations unchanged.
 4. Use **Preview Calendar** to test all doors without recording progress, then copy the share link.
 
+New entries support formatted text with bold, italic and inline links using Markdown; existing entries remain plain text unless the creator changes their format. The alignment controls apply to the entire message. Doorly Sans, Serif and Mono fonts are served by the app for consistent appearance; older system-font choices remain available but may vary across devices.
+
 Doors open at midnight in the calendar's chosen time zone on December 1–25 of its chosen year. Past doors remain available after the season. People with the share link can view available entries, so share the link only with intended recipients. Do not put sensitive information in a calendar.
 
 Signed-in visitors' opened doors are associated with their accounts. Guest progress is saved in the same browser and may be lost if browser data is cleared or unavailable; it does not sync across devices.

@@ -6,6 +6,8 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { getThemeStyles, getButtonStyles } from '@/lib/themes';
 import { isSafeWebUrl, isSafeVideoUrl } from '@/lib/safe-urls';
+import { entryFontStack } from '@/lib/fonts';
+import EntryContent from '@/components/EntryContent';
 import SnowfallDecoration from '@/components/decorations/SnowfallDecoration';
 import LightsDecoration from '@/components/decorations/LightsDecoration';
 import GlowDecoration from '@/components/decorations/GlowDecoration';
@@ -22,6 +24,7 @@ interface CalendarEntry {
   day: number;
   title: string;
   content: string | null;
+  contentFormat?: 'plain' | 'markdown';
   imageUrl: string | null;
   videoUrl: string | null;
   linkUrl: string | null;
@@ -603,7 +606,7 @@ export default function SharedCalendar({
                     <div
                       className='whitespace-pre-wrap flex flex-col relative overflow-hidden'
                       style={{
-                        fontFamily: selectedEntry.fontFamily || 'Inter',
+                        fontFamily: entryFontStack(selectedEntry.fontFamily),
                         fontSize: selectedEntry.fontSize || '16px',
                         color: selectedEntry.textColor || '#374151',
                         background: 'transparent',
@@ -679,7 +682,7 @@ export default function SharedCalendar({
                             }
                           />
                         )}
-                      {selectedEntry.content}
+                      <EntryContent content={selectedEntry.content} format={selectedEntry.contentFormat} />
                     </div>
                   </div>
                 )}

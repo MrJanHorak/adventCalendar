@@ -1,10 +1,10 @@
 # Migrating Doorly Advent's database
 
-This guide is for the calendar year and time-zone update in pull request #1. It is written for the person who manages the PostgreSQL database and Vercel deployment. You do not need to perform it from your phone. **Do not merge and deploy the new application until the target database has been migrated.**
+This guide is for the calendar season and formatted-text updates in pull request #1. It is written for the person who manages the PostgreSQL database and Vercel deployment. You do not need to perform it from your phone. **Do not merge and deploy the new application until the target database has been migrated.**
 
 ## What the migration does
 
-`20261128000000_calendar_season` adds `seasonYear` and `timeZone` to the `Calendar` table. For existing calendars, it sets the year to the calendar's creation year and the time zone to `UTC`. It does not delete calendars or entries, but these default settings can change when doors become available. A creator can correct both values under **Edit Details** after deployment.
+`20261128000000_calendar_season` adds `seasonYear` and `timeZone` to the `Calendar` table. For existing calendars, it sets the year to the calendar's creation year and the time zone to `UTC`. The follow-up migration `20261128000100_entry_content_format` adds an entry format field with a `plain` default, so existing messages keep their current appearance. Neither migration deletes calendars or entries, but the season defaults can change when doors become available. A creator can correct both values under **Edit Details** after deployment.
 
 There is no automatic down migration. Make a verified database backup and know your provider's restore procedure before proceeding. Restoring a backup can also remove changes made after the backup, so coordinate the release with other users.
 
@@ -29,7 +29,7 @@ Run:
 npx prisma migrate status
 ```
 
-On an existing database whose migration history is intact, the output should identify `20261128000000_calendar_season` as pending. If there are failed migrations, unexpected pending older migrations, no migration history for a database that already has tables, or a schema mismatch, **stop and investigate** before deploying. This repository's older history has been reset, so do not assume it matches your database. In particular, do not use `migrate resolve --applied`, `db push`, or `migrate reset` as a quick fix: marking a migration applied without verifying the schema can hide an inconsistent database. Consult [Prisma's production migration guidance](https://www.prisma.io/docs/orm/v6/prisma-migrate/workflows/development-and-production) and its [baselining guidance](https://www.prisma.io/docs/orm/v6/prisma-migrate/workflows/baselining) if the history needs reconciliation.
+On an existing database whose migration history is intact, the output should identify both `20261128000000_calendar_season` and `20261128000100_entry_content_format` as pending (or already applied if a previous rollout completed them). If there are failed migrations, unexpected pending older migrations, no migration history for a database that already has tables, or a schema mismatch, **stop and investigate** before deploying. This repository's older history has been reset, so do not assume it matches your database. In particular, do not use `migrate resolve --applied`, `db push`, or `migrate reset` as a quick fix: marking a migration applied without verifying the schema can hide an inconsistent database. Consult [Prisma's production migration guidance](https://www.prisma.io/docs/orm/v6/prisma-migrate/workflows/development-and-production) and its [baselining guidance](https://www.prisma.io/docs/orm/v6/prisma-migrate/workflows/baselining) if the history needs reconciliation.
 
 ## Apply and verify
 
@@ -49,6 +49,7 @@ After deployment:
 1. Sign in as a calendar owner and open **Edit Details** for each existing calendar. Set the intended year and IANA time zone, such as `America/New_York`, then save.
 2. Preview a future door as the owner. Open the same shared link in a private browser window: future doors should remain locked, and available doors should open.
 3. Check a guest's progress after refreshing the same browser, and verify the calendar around midnight in its chosen time zone.
-4. Check the production logs and repeat key checks with a test calendar. Guest browser progress does not sync between devices.
+4. Open an existing plain-text entry and verify that literal asterisks and brackets remain unchanged. Create a formatted entry, test its bold, italic, links and alignment in preview, then verify the same result in the shared view.
+5. Check the production logs and repeat key checks with a test calendar. Guest browser progress does not sync between devices.
 
 If the rollout must be stopped, redeploy the previous application version and investigate. Do not assume that redeploying old code reverses the database changes; recovering data or schema may require the provider's backup/restore process. Test any recovery plan on a copy first.
