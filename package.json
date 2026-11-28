@@ -9,7 +9,8 @@
     "vercel-build": "prisma generate && prisma migrate deploy && next build",
     "migrate:baseline": "prisma migrate resolve --applied 20241203000000_make_userid_optional",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --experimental-vm-modules --test tests/*.test.mjs"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.1",

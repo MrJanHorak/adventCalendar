@@ -70,6 +70,8 @@ interface CalendarEntry {
 interface Calendar {
   id: string;
   title: string;
+  seasonYear: number;
+  timeZone: string;
   description: string | null;
   shareId: string;
   entries: CalendarEntry[];
@@ -106,6 +108,16 @@ export default function EditCalendar({
   const [calendar, setCalendar] = useState<Calendar | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [entryDirty, setEntryDirty] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    if (!entryDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [entryDirty]);
   const [showThemeEditor, setShowThemeEditor] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showIdeas, setShowIdeas] = useState(false);
@@ -161,6 +173,8 @@ export default function EditCalendar({
   });
   const [copyFeedback, setCopyFeedback] = useState(false);
   const [calendarTitle, setCalendarTitle] = useState('');
+  const [seasonYear, setSeasonYear] = useState(new Date().getFullYear());
+  const [timeZone, setTimeZone] = useState('UTC');
   const [calendarDescription, setCalendarDescription] = useState('');
   const [isEditingCalendarDetails, setIsEditingCalendarDetails] =
     useState(false);
@@ -259,6 +273,9 @@ export default function EditCalendar({
   };
 
   const handleDayClick = (day: number) => {
+    if (entryDirty && day !== selectedDay) { showToast('Save or cancel the current entry before choosing another day.', 'error'); return; }
+    if (day === selectedDay) return;
+    setEntryDirty(false);
     const entry = calendar?.entries.find((e) => e.day === day);
     if (entry) {
       setFormData({
@@ -404,6 +421,7 @@ export default function EditCalendar({
 
         await fetchCalendar();
         showToast('Entry saved successfully!');
+        setEntryDirty(false);
         setSelectedDay(null);
       } else {
         // Create new entry
@@ -426,6 +444,7 @@ export default function EditCalendar({
 
         await fetchCalendar();
         showToast('Entry created successfully!');
+        setEntryDirty(false);
         setSelectedDay(null);
       }
     } catch (error) {
@@ -450,7 +469,9 @@ export default function EditCalendar({
         }
       );
       if (response.ok) {
-        fetchCalendar();
+        await fetchCalendar();
+        setEntryDirty(false);
+        setConfirmDelete(false);
         setSelectedDay(null);
       }
     } catch (error) {
@@ -632,10 +653,13 @@ export default function EditCalendar({
                 {calendar.description && (
                   <p className='text-gray-600 mb-4'>{calendar.description}</p>
                 )}
+                <p className='text-sm text-gray-600 mb-4'>Doors open in December {calendar.seasonYear}, at midnight {calendar.timeZone}. Past doors remain available.</p>
                 <button
                   type='button'
                   onClick={() => {
                     setCalendarTitle(calendar.title);
+                    setSeasonYear(calendar.seasonYear);
+                    setTimeZone(calendar.timeZone);
                     setCalendarDescription(calendar.description || '');
                     setIsEditingCalendarDetails(true);
                   }}
@@ -684,6 +708,11 @@ export default function EditCalendar({
                     />
                   </div>
                 </div>
+                <div className='grid sm:grid-cols-2 gap-4 mt-4'>
+                  <label className='text-sm font-medium text-gray-700'>Calendar year<input type='number' min={2000} max={2100} value={seasonYear} onChange={(e) => setSeasonYear(Number(e.target.value))} className='mt-2 w-full px-4 py-3 border-2 border-gray-200 rounded-lg' /></label>
+                  <label className='text-sm font-medium text-gray-700'>Opening time zone<input value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className='mt-2 w-full px-4 py-3 border-2 border-gray-200 rounded-lg' /></label>
+                  <p className='text-sm text-gray-600 sm:col-span-2'>Use an IANA time zone, such as America/New_York or UTC. Changing these settings changes when recipients can open doors.</p>
+                </div>
                 <div className='mt-4 flex gap-3'>
                   <button
                     type='button'
@@ -696,6 +725,8 @@ export default function EditCalendar({
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
                               title: calendarTitle,
+                              seasonYear,
+                              timeZone,
                               description: calendarDescription,
                             }),
                           }
@@ -1469,6 +1500,7 @@ export default function EditCalendar({
             <h2 className='text-2xl font-bold text-gray-800 mb-4'>
               Calendar Days
             </h2>
+            <p className='text-gray-700 mb-4'>{calendar.entries.length} of 25 doors ready. {calendar.entries.length < 25 ? 'Add entries to the remaining days before sharing.' : 'Your calendar is ready to preview and share.'}</p>
             <div className='grid grid-cols-5 gap-3'>
               {Array.from({ length: 25 }, (_, i) => i + 1).map((day) => {
                 const hasEntry = calendar.entries.some((e) => e.day === day);
@@ -1476,6 +1508,7 @@ export default function EditCalendar({
                   <button
                     key={day}
                     onClick={() => handleDayClick(day)}
+                    aria-label={`Day ${day}: ${hasEntry ? 'ready' : 'empty'}`}
                     className={`aspect-square rounded-lg font-bold text-lg transition ${
                       selectedDay === day
                         ? 'bg-red-500 text-white'
@@ -1493,7 +1526,8 @@ export default function EditCalendar({
 
           {/* Entry Editor */}
           {selectedDay !== null && (
-            <div className='bg-white rounded-2xl shadow-lg p-6 border-2 border-red-200'>
+            <div onChangeCapture={() => setEntryDirty(true)} className='bg-white rounded-2xl shadow-lg p-6 border-2 border-red-200'>
+              <p className='text-sm text-gray-600 mb-2' role='status'>{entryDirty ? 'Unsaved changes' : 'Saved'}</p>
               <h3 className='text-2xl font-bold text-gray-800 mb-4'>
                 Day {selectedDay}
               </h3>
@@ -3371,14 +3405,14 @@ export default function EditCalendar({
                   </button>
                   {calendar.entries.some((e) => e.day === selectedDay) && (
                     <button
-                      onClick={handleDeleteEntry}
+                      onClick={() => setConfirmDelete(true)}
                       className='flex-1 bg-red-500 text-white py-3 rounded-lg hover:bg-red-600 transition font-semibold'
                     >
                       Delete
                     </button>
                   )}
                   <button
-                    onClick={() => setSelectedDay(null)}
+                    onClick={() => entryDirty ? setConfirmDiscard(true) : setSelectedDay(null)}
                     className='bg-gray-200 text-gray-700 px-6 py-3 rounded-lg hover:bg-gray-300 transition font-semibold'
                   >
                     Cancel
@@ -3390,6 +3424,30 @@ export default function EditCalendar({
         </div>
       </main>
 
+      {confirmDelete && (
+        <div className='fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4'>
+          <div role='dialog' aria-modal='true' aria-labelledby='delete-entry-title' className='bg-white rounded-2xl shadow-xl p-6 max-w-md w-full'>
+            <h2 id='delete-entry-title' className='text-xl font-bold text-gray-900'>Delete this day?</h2>
+            <p className='mt-2 text-gray-700'>The saved entry and any unsaved changes will be removed.</p>
+            <div className='mt-5 flex gap-3'>
+              <button type='button' autoFocus onClick={() => setConfirmDelete(false)} className='rounded-lg border border-gray-400 px-4 py-2'>Keep entry</button>
+              <button type='button' onClick={handleDeleteEntry} className='rounded-lg bg-red-700 text-white px-4 py-2'>Delete entry</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDiscard && (
+        <div className='fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4'>
+          <div role='dialog' aria-modal='true' aria-labelledby='discard-title' className='bg-white rounded-2xl shadow-xl p-6 max-w-md w-full'>
+            <h2 id='discard-title' className='text-xl font-bold text-gray-900'>Discard unsaved changes?</h2>
+            <p className='mt-2 text-gray-700'>Your changes to this day have not been saved.</p>
+            <div className='mt-5 flex gap-3'>
+              <button type='button' autoFocus onClick={() => setConfirmDiscard(false)} className='rounded-lg border border-gray-400 px-4 py-2'>Keep editing</button>
+              <button type='button' onClick={() => { setEntryDirty(false); setConfirmDiscard(false); setSelectedDay(null); }} className='rounded-lg bg-red-700 text-white px-4 py-2'>Discard changes</button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Toast Notification */}
       {toast.show && (
         <div

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { isSafeWebUrl, isSafeVideoUrl } from '@/lib/safe-urls';
 
 export async function POST(
   req: NextRequest,
@@ -45,7 +46,11 @@ export async function POST(
       decorationOptions,
     } = await req.json();
 
-    if (!day || day < 1 || day > 25) {
+    if (!isSafeWebUrl(imageUrl) || !isSafeWebUrl(linkUrl) || !isSafeVideoUrl(videoUrl)) {
+      return NextResponse.json({ error: 'Use a valid web link and a supported YouTube or Vimeo video.' }, { status: 400 });
+    }
+
+    if (!Number.isInteger(day) || day < 1 || day > 25) {
       return NextResponse.json(
         { error: 'Day must be between 1 and 25' },
         { status: 400 }

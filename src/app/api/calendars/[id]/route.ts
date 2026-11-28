@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { validSeason } from '@/lib/calendar-season';
 
 export async function GET(
   _req: NextRequest,
@@ -57,6 +58,8 @@ export async function PATCH(
 
     const fields = [
       'title',
+      'seasonYear',
+      'timeZone',
       'description',
       'theme',
       'backgroundColor',
@@ -95,6 +98,10 @@ export async function PATCH(
     }
     if (calendar.userId !== session.user.id) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    if (!validSeason(updateData.seasonYear ?? calendar.seasonYear, updateData.timeZone ?? calendar.timeZone)) {
+      return NextResponse.json({ error: 'Enter a valid year and time zone' }, { status: 400 });
     }
 
     const updatedCalendar = await prisma.calendar.update({

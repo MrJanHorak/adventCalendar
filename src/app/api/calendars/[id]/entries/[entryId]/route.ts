@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { isSafeWebUrl, isSafeVideoUrl } from '@/lib/safe-urls';
 
 export async function PATCH(
   req: NextRequest,
@@ -43,6 +44,10 @@ export async function PATCH(
       decorationType,
       decorationOptions,
     } = await req.json();
+
+    if (!isSafeWebUrl(imageUrl) || !isSafeWebUrl(linkUrl) || !isSafeVideoUrl(videoUrl)) {
+      return NextResponse.json({ error: 'Use a valid web link and a supported YouTube or Vimeo video.' }, { status: 400 });
+    }
 
     const entry = await prisma.calendarEntry.findUnique({
       where: { id: entryId },

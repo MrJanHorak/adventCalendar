@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { getThemeStyles, getButtonStyles } from '@/lib/themes';
+import { isSafeWebUrl, isSafeVideoUrl } from '@/lib/safe-urls';
 import SnowfallDecoration from '@/components/decorations/SnowfallDecoration';
 import LightsDecoration from '@/components/decorations/LightsDecoration';
 import GlowDecoration from '@/components/decorations/GlowDecoration';
@@ -78,10 +79,12 @@ interface Calendar {
   title: string;
   description: string | null;
   shareId: string;
-  userId: string;
-  entries: CalendarEntry[];
+  seasonYear: number;
+  timeZone: string;
+  signedIn: boolean;
+  isOwnerPreview: boolean;
+  entries: { day: number; available: boolean }[];
   user: {
-    id: string;
     name: string | null;
   };
   theme?: string;
@@ -125,8 +128,28 @@ export default function SharedCalendar({
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [isOwner, setIsOwner] = useState(false);
+  const [selectedEntry, setSelectedEntry] = useState<CalendarEntry | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const isOwner = calendar?.isOwnerPreview ?? false;
+
+  useEffect(() => {
+    if (!selectedEntry) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const dialog = dialogRef.current;
+    const focusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>('button, a[href], iframe, [tabindex]:not([tabindex="-1"])') ?? []);
+    focusable()[0]?.focus();
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setSelectedDay(null); setSelectedEntry(null); }
+      if (event.key === 'Tab') {
+        const items = focusable();
+        if (!items.length) { event.preventDefault(); return; }
+        if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items[items.length - 1].focus(); }
+        else if (!event.shiftKey && document.activeElement === items[items.length - 1]) { event.preventDefault(); items[0].focus(); }
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => { document.removeEventListener('keydown', handleKey); previous?.focus(); };
+  }, [selectedEntry]);
 
   useEffect(() => {
     params.then(setResolvedParams);
@@ -136,136 +159,50 @@ export default function SharedCalendar({
     const loadData = async () => {
       if (!resolvedParams) return;
 
-      // Fetch current user session if in owner preview mode
-      if (ownerPreview) {
-        try {
-          const sessionResponse = await fetch('/api/auth/session');
-          if (sessionResponse.ok) {
-            const sessionData = await sessionResponse.json();
-            if (sessionData?.user?.id) {
-              setCurrentUserId(sessionData.user.id);
-            }
-          }
-        } catch {
-          // Silently fail if can't fetch session
-        }
-      }
-
-      // Fetch calendar
       try {
-        const response = await fetch(`/api/share/${resolvedParams.shareId}`);
-        if (response.ok) {
-          const data = await response.json();
-          setCalendar(data);
-          // Check if current user is the owner
-          if (ownerPreview && currentUserId && data.userId === currentUserId) {
-            setIsOwner(true);
-          }
+        const response = await fetch(`/api/share/${resolvedParams.shareId}?ownerPreview=${ownerPreview ? '1' : '0'}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error('Calendar not found');
+        const data: Calendar = await response.json();
+        setCalendar(data);
+        if (data.signedIn) {
+          const opened = await fetch(`/api/share/${resolvedParams.shareId}/open`, { cache: 'no-store' });
+          if (opened.ok) setOpenedDoors(await opened.json());
         } else {
-          setError('Calendar not found');
+          try {
+            const saved = JSON.parse(localStorage.getItem(`doorly-progress:${resolvedParams.shareId}`) || '[]');
+            if (Array.isArray(saved)) setOpenedDoors(saved.filter((d) => Number.isInteger(d.day) && d.day >= 1 && d.day <= 25));
+          } catch { /* Browsing can continue without local storage. */ }
         }
       } catch {
-        setError('Failed to load calendar');
-      } finally {
-        setLoading(false);
-      }
-
-      // Fetch opened doors
-      try {
-        const response = await fetch(
-          `/api/share/${resolvedParams.shareId}/open`
-        );
-        if (response.ok) {
-          const data = await response.json();
-          setOpenedDoors(data);
-        }
-      } catch {
-        // Silently fail if can't fetch opened doors
-      }
+        setError('Unable to load this calendar. Please check the link and try again.');
+      } finally { setLoading(false); }
     };
-
     loadData();
-  }, [resolvedParams, ownerPreview, currentUserId]);
-
-  const fetchOpenedDoors = async () => {
-    if (!resolvedParams) return;
-
-    try {
-      const response = await fetch(`/api/share/${resolvedParams.shareId}/open`);
-      if (response.ok) {
-        const data = await response.json();
-        setOpenedDoors(data);
-      }
-    } catch {
-      // Silently fail if can't fetch opened doors
-    }
-  };
+  }, [resolvedParams, ownerPreview]);
 
   const handleDayClick = async (day: number) => {
     if (!calendar || !resolvedParams) return;
-
-    const entry = calendar.entries.find((e) => e.day === day);
-    if (!entry) {
-      setError("This day doesn't have content yet!");
-      setTimeout(() => setError(''), 3000);
-      return;
-    }
-
-    // Check if already opened
-    const alreadyOpened = openedDoors.some((d) => d.day === day);
-
-    if (!alreadyOpened) {
-      // Try to open the door
-      try {
-        const response = await fetch(
-          `/api/share/${resolvedParams.shareId}/open`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ day, force: ownerPreview && isOwner }),
-          }
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          setError(data.error || 'Cannot open this door yet!');
-          setTimeout(() => setError(''), 3000);
-          return;
+    try {
+      const response = await fetch(`/api/share/${resolvedParams.shareId}/open`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ day, preview: isOwner }),
+      });
+      const data = await response.json();
+      if (!response.ok) { setError(data.error || 'Cannot open this door yet'); return; }
+      setError('');
+      setSelectedDay(day);
+      setSelectedEntry(data.entry);
+      if (!isOwner) {
+        const next = [...openedDoors.filter((item) => item.day !== day), { day, openedAt: new Date().toISOString() }];
+        setOpenedDoors(next);
+        if (!calendar.signedIn) {
+          try { localStorage.setItem(`doorly-progress:${resolvedParams.shareId}`, JSON.stringify(next)); } catch { /* Storage may be disabled. */ }
         }
-
-        // Refresh opened doors
-        fetchOpenedDoors();
-      } catch {
-        setError('Something went wrong');
-        setTimeout(() => setError(''), 3000);
-        return;
       }
-    }
-
-    setSelectedDay(day);
+    } catch { setError('Could not open this door. Please try again.'); }
   };
-
-  const isDoorOpenable = (day: number) => {
-    // Owner can always open doors in preview mode
-    if (ownerPreview && isOwner) {
-      return true;
-    }
-
-    const now = new Date();
-    const month = now.getMonth(); // 0-based (11 = December)
-    const today = now.getDate();
-
-    // During December allow all doors up to today
-    if (month === 11) return day <= today;
-
-    // After December (January and beyond) allow catch-up on any day
-    return true;
-  };
-
-  const isDoorOpened = (day: number) => {
-    return openedDoors.some((d) => d.day === day);
-  };
+  const isDoorOpenable = (day: number) => calendar?.entries.some((entry) => entry.day === day && entry.available) ?? false;
+  const isDoorOpened = (day: number) => openedDoors.some((door) => door.day === day);
 
   if (loading) {
     return (
@@ -305,10 +242,6 @@ export default function SharedCalendar({
     calendar.buttonPrimaryColor || calendar.primaryColor || '#dc2626',
     calendar.buttonSecondaryColor || calendar.secondaryColor || '#16a34a'
   );
-
-  const selectedEntry = selectedDay
-    ? calendar.entries.find((e) => e.day === selectedDay)
-    : null;
 
   // Get theme styles
   const themeStyles = getThemeStyles(
@@ -388,6 +321,8 @@ export default function SharedCalendar({
               Created by {calendar.user.name}
             </p>
           )}
+          <p className='mt-4' style={{ color: calendar.textColor || '#111827' }}>Doors open at midnight in {calendar.timeZone}, December {calendar.seasonYear}. Past doors remain available.</p>
+          {!isOwner && <p className='mt-2' style={{ color: calendar.textColor || '#111827' }}>{openedDoors.length} of 25 doors opened{!calendar.signedIn ? ' · Progress is saved in this browser' : ''}</p>}
           {ownerPreview && isOwner && (
             <div className='mt-4 inline-block bg-blue-100 border-2 border-blue-300 text-blue-700 px-6 py-3 rounded-lg font-semibold'>
               🔓 Owner Preview Mode - All doors unlocked for testing
@@ -402,7 +337,7 @@ export default function SharedCalendar({
         )}
 
         {/* Calendar Grid */}
-        <div className='grid grid-cols-5 gap-4 mb-12 max-w-4xl mx-auto'>
+        <div className='grid grid-cols-3 sm:grid-cols-5 gap-3 sm:gap-4 mb-12 max-w-4xl mx-auto'>
           {Array.from({ length: 25 }, (_, i) => i + 1).map((day) => {
             const hasEntry = calendar.entries.some((e) => e.day === day);
             const isOpened = isDoorOpened(day);
@@ -461,17 +396,19 @@ export default function SharedCalendar({
               <button
                 key={day}
                 onClick={() => handleDayClick(day)}
-                disabled={!hasEntry || (!canOpen && !isOpened)}
+                disabled={!hasEntry || !canOpen}
+                aria-label={`Day ${day}: ${!hasEntry ? 'no entry yet' : !canOpen ? `opens December ${day}, ${calendar.seasonYear} (${calendar.timeZone})` : isOpened ? 'opened' : 'ready to open'}`}
+                title={!hasEntry ? 'No entry yet' : !canOpen ? `Opens December ${day}, ${calendar.seasonYear} (${calendar.timeZone})` : isOpened ? 'Opened' : 'Ready to open'}
                 style={style}
                 className={`aspect-square font-bold text-2xl transition-all transform hover:scale-105 shadow-lg ${
-                  !hasEntry || (!canOpen && !isOpened)
+                  !hasEntry || !canOpen
                     ? 'opacity-50 cursor-not-allowed'
                     : ''
                 }`}
               >
                 <div className='flex flex-col items-center justify-center h-full'>
                   <span>{day}</span>
-                  {isOpened && <span className='text-lg'>✓</span>}
+                  <span aria-hidden='true' className='text-xs sm:text-sm font-normal'>{!hasEntry ? 'Empty' : !canOpen ? '🔒' : isOpened ? '✓ Opened' : 'Open'}</span>
                 </div>
               </button>
             );
@@ -482,12 +419,14 @@ export default function SharedCalendar({
         {selectedDay && selectedEntry && (
           <div
             className='fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50'
-            onClick={() => setSelectedDay(null)}
+            onClick={() => { setSelectedDay(null); setSelectedEntry(null); }}
           >
             <div
               className='bg-white rounded-3xl shadow-2xl max-w-3xl w-full overflow-hidden'
               onClick={(e) => e.stopPropagation()}
+              ref={dialogRef}
               role='dialog'
+              aria-labelledby='entry-dialog-title'
               aria-modal='true'
             >
               <div
@@ -581,13 +520,15 @@ export default function SharedCalendar({
 
                 <div className='flex justify-between items-start mb-6'>
                   <h2
+                    id='entry-dialog-title'
                     className='text-3xl font-bold'
                     style={{ color: selectedEntry.textColor || '#374151' }}
                   >
                     Day {selectedDay}: {selectedEntry.title}
                   </h2>
                   <button
-                    onClick={() => setSelectedDay(null)}
+                    onClick={() => { setSelectedDay(null); setSelectedEntry(null); }}
+                    aria-label='Close entry'
                     className='text-3xl transition-opacity hover:opacity-70'
                     style={{ color: selectedEntry.textColor || '#374151' }}
                   >
@@ -596,7 +537,7 @@ export default function SharedCalendar({
                 </div>
 
                 {/* Video (if present) */}
-                {selectedEntry.videoUrl && (
+                {selectedEntry.videoUrl && isSafeVideoUrl(selectedEntry.videoUrl) && (
                   <div className='mb-6 rounded-xl overflow-hidden'>
                     <div className='aspect-video'>
                       <iframe
@@ -611,7 +552,7 @@ export default function SharedCalendar({
                 )}
 
                 {/* Image (if present) */}
-                {selectedEntry.imageUrl && (
+                {selectedEntry.imageUrl && isSafeWebUrl(selectedEntry.imageUrl) && (
                   <div className='mb-6 rounded-xl overflow-hidden'>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -725,7 +666,7 @@ export default function SharedCalendar({
                 )}
 
                 {/* External Link Button */}
-                {selectedEntry.linkUrl && (
+                {selectedEntry.linkUrl && isSafeWebUrl(selectedEntry.linkUrl) && (
                   <div className='mt-6'>
                     <a
                       href={selectedEntry.linkUrl}

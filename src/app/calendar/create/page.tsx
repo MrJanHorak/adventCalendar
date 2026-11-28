@@ -10,6 +10,8 @@ export default function CreateCalendar() {
   const router = useRouter();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [seasonYear, setSeasonYear] = useState(new Date().getFullYear());
+  const [timeZone, setTimeZone] = useState('UTC');
   const [selectedTheme, setSelectedTheme] = useState('classic');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -28,6 +30,8 @@ export default function CreateCalendar() {
         body: JSON.stringify({
           title,
           description,
+          seasonYear,
+          timeZone,
           theme: theme?.id,
           backgroundColor: theme?.backgroundColor,
           backgroundPattern: theme?.backgroundPattern,
@@ -128,6 +132,16 @@ export default function CreateCalendar() {
                 placeholder='Add a special message or description'
                 className='w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-red-400 focus:outline-none transition resize-none text-gray-900'
               />
+            </div>
+
+            <div className='grid sm:grid-cols-2 gap-4'>
+              <label className='block text-sm font-medium text-gray-700'>Calendar year
+                <input type='number' min={2000} max={2100} required value={seasonYear} onChange={(e) => setSeasonYear(Number(e.target.value))} className='mt-2 w-full px-4 py-3 border-2 border-gray-200 rounded-lg' />
+              </label>
+              <label className='block text-sm font-medium text-gray-700'>Opening time zone
+                <input value={timeZone} required onChange={(e) => setTimeZone(e.target.value)} placeholder='America/New_York' className='mt-2 w-full px-4 py-3 border-2 border-gray-200 rounded-lg' />
+              </label>
+              <p className='text-sm text-gray-600 sm:col-span-2'>Doors open at midnight in this time zone. Use an IANA name such as America/New_York or UTC. Past doors remain available.</p>
             </div>
 
             <div>

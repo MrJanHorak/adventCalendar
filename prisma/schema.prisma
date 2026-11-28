@@ -28,6 +28,8 @@ model User {
 model Calendar {
   id                  String   @id @default(cuid())
   title               String
+  seasonYear          Int
+  timeZone            String   @default("UTC")
   description         String?
   shareId             String   @unique @default(cuid())
   userId              String
