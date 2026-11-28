@@ -26,7 +26,7 @@ For a local development database, `npx prisma migrate dev` can apply migrations.
 
 1. Create an account and sign in. New passwords must be at least eight characters and at most 72 UTF-8 bytes (bcrypt's limit); existing passwords remain valid.
 2. Create a calendar, choosing a year and an IANA time zone such as `America/New_York` or `UTC`.
-3. Add entries to the days you want to share. The editor shows how many are ready.
+3. Add entries to the days you want to share. The editor shows how many are ready. You can copy a saved entry to an empty day or apply one saved day's formatting to other saved days; bulk formatting leaves their content, media, links, and decorations unchanged.
 4. Use **Preview Calendar** to test all doors without recording progress, then copy the share link.
 
 Doors open at midnight in the calendar's chosen time zone on December 1–25 of its chosen year. Past doors remain available after the season. People with the share link can view available entries, so share the link only with intended recipients. Do not put sensitive information in a calendar.

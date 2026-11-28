@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -112,7 +112,29 @@ export default function EditCalendar({
   const [entryDirty, setEntryDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isDeletingEntry, setIsDeletingEntry] = useState(false);
+  const deletingRef = useRef(false);
   const [copyTarget, setCopyTarget] = useState('');
+  const [styleTargets, setStyleTargets] = useState<number[]>([]);
+  const [applyingStyle, setApplyingStyle] = useState(false);
+
+  useEffect(() => {
+    if (!confirmDiscard && !confirmDelete) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const dialog = document.querySelector<HTMLElement>('[data-confirm-dialog]');
+    const controls = () => Array.from(dialog?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? []);
+    controls()[0]?.focus();
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !deletingRef.current) { setConfirmDelete(false); setConfirmDiscard(false); }
+      if (event.key !== 'Tab') return;
+      const items = controls();
+      if (!items.length) { event.preventDefault(); return; }
+      if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items[items.length - 1].focus(); }
+      else if (!event.shiftKey && document.activeElement === items[items.length - 1]) { event.preventDefault(); items[0].focus(); }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => { document.removeEventListener('keydown', handleKey); previous?.focus(); };
+  }, [confirmDelete, confirmDiscard]);
 
   useEffect(() => {
     if (!entryDirty) return;
@@ -279,6 +301,7 @@ export default function EditCalendar({
     if (day === selectedDay) return;
     setEntryDirty(false);
     setCopyTarget('');
+    setStyleTargets([]);
     const entry = calendar?.entries.find((e) => e.day === day);
     if (entry) {
       setFormData({
@@ -352,6 +375,23 @@ export default function EditCalendar({
       setShowLinkField(false);
     }
     setSelectedDay(day);
+  };
+
+  const applyEntryFormatting = async () => {
+    if (!calendar || selectedDay === null || entryDirty || styleTargets.length === 0) return;
+    setApplyingStyle(true);
+    try {
+      const response = await fetch(`/api/calendars/${calendar.id}/apply-entry-style`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceDay: selectedDay, targetDays: styleTargets }),
+      });
+      const result = await response.json();
+      if (!response.ok) { showToast(result.error || 'Could not apply formatting', 'error'); return; }
+      await fetchCalendar();
+      setStyleTargets([]);
+      showToast(`Formatting applied to ${result.updated} ${result.updated === 1 ? 'day' : 'days'}.`);
+    } catch { showToast('Could not apply formatting', 'error'); }
+    finally { setApplyingStyle(false); }
   };
 
   const handleSaveEntry = async () => {
@@ -464,22 +504,21 @@ export default function EditCalendar({
     const existingEntry = calendar.entries.find((e) => e.day === selectedDay);
     if (!existingEntry) return;
 
+    deletingRef.current = true;
+    setIsDeletingEntry(true);
     try {
       const response = await fetch(
         `/api/calendars/${resolvedParams.id}/entries/${existingEntry.id}`,
-        {
-          method: 'DELETE',
-        }
+        { method: 'DELETE' }
       );
-      if (response.ok) {
-        await fetchCalendar();
-        setEntryDirty(false);
-        setConfirmDelete(false);
-        setSelectedDay(null);
-      }
-    } catch (error) {
-      console.error('Error deleting entry:', error);
-    }
+      if (!response.ok) { showToast('Could not delete this entry. Please try again.', 'error'); return; }
+      await fetchCalendar();
+      setEntryDirty(false);
+      setConfirmDelete(false);
+      setSelectedDay(null);
+    } catch {
+      showToast('Could not delete this entry. Please try again.', 'error');
+    } finally { deletingRef.current = false; setIsDeletingEntry(false); }
   };
 
   const handleApplyPreset = (presetId: string) => {
@@ -1550,6 +1589,26 @@ export default function EditCalendar({
                   </div>
                   <p className='mt-2 text-xs text-gray-600'>Save current changes first. The copy includes content and styling and is not saved until you select Save Entry.</p>
                 </div>
+              )}
+              {calendar.entries.some((entry) => entry.day === selectedDay) && calendar.entries.length > 1 && (
+                <details className='mb-5 rounded-lg border border-gray-200 bg-gray-50 p-4'>
+                  <summary className='cursor-pointer font-medium text-gray-800'>Apply this day’s formatting to other saved days</summary>
+                  <p className='mt-2 text-sm text-gray-700'>Text, media, links, and decorations stay unchanged. This updates formatting immediately.</p>
+                  <fieldset className='mt-3' disabled={entryDirty || applyingStyle}>
+                    <legend className='text-sm font-medium text-gray-700'>Choose days</legend>
+                    <div className='mt-2 flex flex-wrap gap-2'>
+                      {calendar.entries.filter((entry) => entry.day !== selectedDay).sort((a, b) => a.day - b.day).map((entry) => (
+                        <label key={entry.day} className='rounded border border-gray-300 bg-white px-2 py-1 text-sm'>
+                          <input data-copy-control type='checkbox' checked={styleTargets.includes(entry.day)} onChange={(event) => setStyleTargets((days) => event.target.checked ? [...days, entry.day] : days.filter((day) => day !== entry.day))} /> Day {entry.day}
+                        </label>
+                      ))}
+                    </div>
+                    <button type='button' onClick={applyEntryFormatting} disabled={!styleTargets.length || entryDirty || applyingStyle} className='mt-3 rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50'>
+                      {applyingStyle ? 'Applying…' : `Apply to ${styleTargets.length} ${styleTargets.length === 1 ? 'day' : 'days'}`}
+                    </button>
+                  </fieldset>
+                  {entryDirty && <p className='mt-2 text-sm text-amber-900'>Save this day before applying its formatting.</p>}
+                </details>
               )}
               <div className='space-y-4'>
                 {/* Entry Controls */}
@@ -3445,23 +3504,23 @@ export default function EditCalendar({
 
       {confirmDelete && (
         <div className='fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4'>
-          <div role='dialog' aria-modal='true' aria-labelledby='delete-entry-title' className='bg-white rounded-2xl shadow-xl p-6 max-w-md w-full'>
+          <div data-confirm-dialog role='dialog' aria-modal='true' aria-labelledby='delete-entry-title' className='bg-white rounded-2xl shadow-xl p-6 max-w-md w-full'>
             <h2 id='delete-entry-title' className='text-xl font-bold text-gray-900'>Delete this day?</h2>
             <p className='mt-2 text-gray-700'>The saved entry and any unsaved changes will be removed.</p>
             <div className='mt-5 flex gap-3'>
-              <button type='button' autoFocus onClick={() => setConfirmDelete(false)} className='rounded-lg border border-gray-400 px-4 py-2'>Keep entry</button>
-              <button type='button' onClick={handleDeleteEntry} className='rounded-lg bg-red-700 text-white px-4 py-2'>Delete entry</button>
+              <button type='button' disabled={isDeletingEntry} onClick={() => setConfirmDelete(false)} className='rounded-lg border border-gray-400 px-4 py-2'>Keep entry</button>
+              <button type='button' disabled={isDeletingEntry} onClick={handleDeleteEntry} className='rounded-lg bg-red-700 text-white px-4 py-2 disabled:opacity-50'>{isDeletingEntry ? 'Deleting…' : 'Delete entry'}</button>
             </div>
           </div>
         </div>
       )}
       {confirmDiscard && (
         <div className='fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4'>
-          <div role='dialog' aria-modal='true' aria-labelledby='discard-title' className='bg-white rounded-2xl shadow-xl p-6 max-w-md w-full'>
+          <div data-confirm-dialog role='dialog' aria-modal='true' aria-labelledby='discard-title' className='bg-white rounded-2xl shadow-xl p-6 max-w-md w-full'>
             <h2 id='discard-title' className='text-xl font-bold text-gray-900'>Discard unsaved changes?</h2>
             <p className='mt-2 text-gray-700'>Your changes to this day have not been saved.</p>
             <div className='mt-5 flex gap-3'>
-              <button type='button' autoFocus onClick={() => setConfirmDiscard(false)} className='rounded-lg border border-gray-400 px-4 py-2'>Keep editing</button>
+              <button type='button' onClick={() => setConfirmDiscard(false)} className='rounded-lg border border-gray-400 px-4 py-2'>Keep editing</button>
               <button type='button' onClick={() => { setEntryDirty(false); setConfirmDiscard(false); setSelectedDay(null); }} className='rounded-lg bg-red-700 text-white px-4 py-2'>Discard changes</button>
             </div>
           </div>
