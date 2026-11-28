@@ -6,6 +6,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { themePresets, getThemePreset, getButtonStyles } from '@/lib/themes';
 import { convertToEmbedUrl } from '@/lib/videoUtils';
+import { contrastRatio } from '@/lib/contrast';
 import HelpModal from '@/components/HelpModal';
 import IdeasModal from '@/components/IdeasModal';
 import SnowfallDecoration from '@/components/decorations/SnowfallDecoration';
@@ -111,6 +112,7 @@ export default function EditCalendar({
   const [entryDirty, setEntryDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [copyTarget, setCopyTarget] = useState('');
 
   useEffect(() => {
     if (!entryDirty) return;
@@ -276,6 +278,7 @@ export default function EditCalendar({
     if (entryDirty && day !== selectedDay) { showToast('Save or cancel the current entry before choosing another day.', 'error'); return; }
     if (day === selectedDay) return;
     setEntryDirty(false);
+    setCopyTarget('');
     const entry = calendar?.entries.find((e) => e.day === day);
     if (entry) {
       setFormData({
@@ -1364,6 +1367,9 @@ export default function EditCalendar({
                         </p>
                       </div>
                     </div>
+                    {([themeData.datePrimaryColor, themeData.dateOpenedPrimaryColor, ...(themeData.dateButtonStyle === 'gradient' ? [themeData.dateSecondaryColor, themeData.dateOpenedSecondaryColor] : [])].some((background) => (contrastRatio(themeData.dateTextColor, background) ?? 0) < 4.5)) && (
+                      <p className='mt-3 text-sm text-amber-900' role='status'>Some door text may be difficult to read. Choose text and background colors with stronger contrast; test both ends of each gradient.</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1526,12 +1532,25 @@ export default function EditCalendar({
 
           {/* Entry Editor */}
           {selectedDay !== null && (
-            <div onChangeCapture={() => setEntryDirty(true)} className='bg-white rounded-2xl shadow-lg p-6 border-2 border-red-200'>
-              <p className='text-sm text-gray-600 mb-2' role='status'>{entryDirty ? 'Unsaved changes' : 'Saved'}</p>
+            <div onChangeCapture={(event) => { if (!(event.target as HTMLElement).hasAttribute('data-copy-control')) setEntryDirty(true); }} className='bg-white rounded-2xl shadow-lg p-6 border-2 border-red-200'>
+              <p className='text-sm text-gray-600 mb-2' role='status'>{entryDirty ? 'Unsaved changes' : calendar.entries.some((entry) => entry.day === selectedDay) ? 'Saved' : 'New entry'}</p>
               <h3 className='text-2xl font-bold text-gray-800 mb-4'>
                 Day {selectedDay}
               </h3>
 
+              {calendar.entries.some((entry) => entry.day === selectedDay) && (
+                <div className='mb-5 rounded-lg border border-gray-200 bg-gray-50 p-4'>
+                  <label htmlFor='copy-day' className='block text-sm font-medium text-gray-700'>Copy this saved entry to an empty day</label>
+                  <div className='mt-2 flex flex-wrap gap-2'>
+                    <select id='copy-day' data-copy-control value={copyTarget} onChange={(event) => setCopyTarget(event.target.value)} className='rounded-lg border border-gray-400 bg-white px-3 py-2'>
+                      <option value=''>Choose a day</option>
+                      {Array.from({ length: 25 }, (_, index) => index + 1).filter((day) => !calendar.entries.some((entry) => entry.day === day)).map((day) => <option key={day} value={day}>Day {day}</option>)}
+                    </select>
+                    <button type='button' disabled={!copyTarget || entryDirty} onClick={() => { setSelectedDay(Number(copyTarget)); setCopyTarget(''); setEntryDirty(true); showToast('Copy ready. Review and save the new day.'); }} className='rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50'>Copy entry</button>
+                  </div>
+                  <p className='mt-2 text-xs text-gray-600'>Save current changes first. The copy includes content and styling and is not saved until you select Save Entry.</p>
+                </div>
+              )}
               <div className='space-y-4'>
                 {/* Entry Controls */}
                 <div className='space-y-4'>
@@ -1552,7 +1571,7 @@ export default function EditCalendar({
                     </label>
                     <button
                       type='button'
-                      onClick={() => setShowImageField((v) => !v)}
+                      onClick={() => { setShowImageField((v) => !v); setEntryDirty(true); }}
                       className={`px-3 py-2 border-2 rounded-lg text-sm font-medium transition ${
                         showImageField
                           ? 'border-green-500 bg-green-50'
@@ -1563,7 +1582,7 @@ export default function EditCalendar({
                     </button>
                     <button
                       type='button'
-                      onClick={() => setShowVideoField((v) => !v)}
+                      onClick={() => { setShowVideoField((v) => !v); setEntryDirty(true); }}
                       className={`px-3 py-2 border-2 rounded-lg text-sm font-medium transition ${
                         showVideoField
                           ? 'border-blue-500 bg-blue-50'
@@ -1574,7 +1593,7 @@ export default function EditCalendar({
                     </button>
                     <button
                       type='button'
-                      onClick={() => setShowLinkField((v) => !v)}
+                      onClick={() => { setShowLinkField((v) => !v); setEntryDirty(true); }}
                       className={`px-3 py-2 border-2 rounded-lg text-sm font-medium transition ${
                         showLinkField
                           ? 'border-purple-500 bg-purple-50'

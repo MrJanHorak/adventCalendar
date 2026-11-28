@@ -180,6 +180,25 @@ export default function SharedCalendar({
     loadData();
   }, [resolvedParams, ownerPreview]);
 
+  // Refresh availability when a new day starts or the visitor returns to the tab.
+  useEffect(() => {
+    if (!resolvedParams) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch(`/api/share/${resolvedParams.shareId}?ownerPreview=${ownerPreview ? '1' : '0'}`, { cache: 'no-store' });
+        if (response.ok) {
+          const data: Calendar = await response.json();
+          if (active) setCalendar(data);
+        }
+      } catch { /* Keep the current view and retry at the next refresh. */ }
+    };
+    const timer = window.setInterval(refresh, 60_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+  }, [resolvedParams, ownerPreview]);
+
   const handleDayClick = async (day: number) => {
     if (!calendar || !resolvedParams) return;
     try {

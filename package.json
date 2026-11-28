@@ -6,8 +6,7 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "postinstall": "prisma generate",
-    "vercel-build": "prisma generate && prisma migrate deploy && next build",
-    "migrate:baseline": "prisma migrate resolve --applied 20241203000000_make_userid_optional",
+    "vercel-build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
     "test": "node --experimental-vm-modules --test tests/*.test.mjs"

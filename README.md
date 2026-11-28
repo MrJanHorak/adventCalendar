@@ -6,7 +6,7 @@ Create and share a personalized Advent calendar with 25 doors. Each door can con
 
 Requirements: Node.js 20.9 or later, npm, and a PostgreSQL database.
 
-1. Clone this repository and run `npm install`. Prisma's installation step needs `DATABASE_URL` to be present; configure it first if installation reports that it is missing.
+1. Clone this repository and enter its folder.
 2. Create a `.env` file with:
 
    ```env
@@ -18,8 +18,9 @@ Requirements: Node.js 20.9 or later, npm, and a PostgreSQL database.
    ```
 
    Generate a secret with `openssl rand -base64 32`. Never commit the `.env` file.
-3. Run `npx prisma migrate deploy`, then `npx prisma generate`.
-4. Run `npm run dev` and open <http://localhost:3000>.
+3. Run `npm install`. Prisma requires `DATABASE_URL` during installation.
+4. For a new development database, run `npx prisma migrate deploy`, then `npx prisma generate`. For an existing database, follow the migration guide below first.
+5. Run `npm run dev` and open <http://localhost:3000>.
 
 For a local development database, `npx prisma migrate dev` can apply migrations. Do not use `prisma migrate reset` on a database containing data you want to keep.
 
@@ -36,13 +37,11 @@ Signed-in visitors' opened doors are associated with their accounts. Guest progr
 
 ### Upgrading existing calendars
 
-Apply the database migrations before deploying this version. The season migration assigns each existing calendar its **creation year** and the `UTC` time zone. Owners should open **Edit Details** and check both values, especially for calendars reused in a later year. This can change which doors are accessible. Back up the database before applying migrations and verify the resulting settings before sharing.
-
-The application with the new schema must not be deployed before the migration. On Vercel, `npm run vercel-build` applies migrations as part of the build when a correctly configured database is reachable; confirm the project uses that command. Other environments should run `npx prisma migrate deploy` as a deployment step.
+Follow the [step-by-step database migration guide](docs/DATABASE_MIGRATION.md) before deploying this version. Back up the database, verify the target and migration history, rehearse on a separate database, and apply pending migrations deliberately. Existing calendars are assigned their creation year and UTC; owners should review both settings. The Vercel build script does not run migrations automatically.
 
 ## Checks
 
-- `npm test` runs calendar date and time-zone tests.
+- `npm test` runs date, authorization, URL validation, and contrast tests.
 - `npx tsc --noEmit` checks TypeScript.
 - `npm run lint` runs ESLint.
 - `npm run build` generates the Prisma client and builds Next.js.
