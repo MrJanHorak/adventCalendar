@@ -14,10 +14,10 @@ export default function DeleteCalendarButton({ id }: Props) {
     try {
       const res = await fetch(`/api/calendars/${id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((data as any)?.error || 'Delete failed');
+      if (!res.ok) throw new Error(data?.error || 'Delete failed');
       window.location.reload();
-    } catch (e: any) {
-      setError(e?.message || 'Failed to delete calendar');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : '') || 'Failed to delete calendar');
     } finally {
       setLoading(false);
     }

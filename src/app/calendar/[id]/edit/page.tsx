@@ -752,7 +752,7 @@ export default function EditCalendar({
                             'error'
                           );
                         }
-                      } catch (e) {
+                      } catch {
                         showToast('Network error while saving', 'error');
                       }
                     }}

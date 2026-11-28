@@ -25,8 +25,8 @@ export default function SettingsModal({ initialName }: Props) {
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'Update failed');
       setMessage('Profile updated');
-    } catch (e: any) {
-      setError(e?.message || 'Something went wrong');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : '') || 'Something went wrong');
     } finally {
       setLoading(false);
     }
@@ -54,8 +54,8 @@ export default function SettingsModal({ initialName }: Props) {
       if (!res.ok) throw new Error(data?.error || 'Delete failed');
       // Redirect to landing (session will be invalid after deletion anyway)
       window.location.href = '/';
-    } catch (e: any) {
-      setError(e?.message || 'Something went wrong');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : '') || 'Something went wrong');
     } finally {
       setLoading(false);
     }

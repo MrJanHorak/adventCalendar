@@ -13,8 +13,6 @@ Requirements: Node.js 20.9 or later, npm, and a PostgreSQL database.
    DATABASE_URL="postgresql://user:password@localhost:5432/advent_calendar"
    NEXTAUTH_URL="http://localhost:3000"
    NEXTAUTH_SECRET="replace-with-a-long-random-secret"
-   # Optional when using UploadThing:
-   UPLOADTHING_TOKEN=""
    ```
 
    Generate a secret with `openssl rand -base64 32`. Never commit the `.env` file.
@@ -26,7 +24,7 @@ For a local development database, `npx prisma migrate dev` can apply migrations.
 
 ## Creating and sharing
 
-1. Create an account and sign in.
+1. Create an account and sign in. New passwords must be at least eight characters and at most 72 UTF-8 bytes (bcrypt's limit); existing passwords remain valid.
 2. Create a calendar, choosing a year and an IANA time zone such as `America/New_York` or `UTC`.
 3. Add entries to the days you want to share. The editor shows how many are ready.
 4. Use **Preview Calendar** to test all doors without recording progress, then copy the share link.
@@ -48,4 +46,4 @@ Follow the [step-by-step database migration guide](docs/DATABASE_MIGRATION.md) b
 
 ## Technology
 
-Next.js App Router, TypeScript, React, Tailwind CSS, NextAuth, Prisma, and PostgreSQL. UploadThing is used for optional image uploads. Video embeds support YouTube and Vimeo.
+Next.js App Router, TypeScript, React, Tailwind CSS, NextAuth, Prisma, and PostgreSQL. Images are added with web links. Video embeds support YouTube and Vimeo.

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 interface CopyShareLinkProps {
   shareId: string;
@@ -11,16 +11,13 @@ export default function CopyShareLink({
   shareId,
   className = '',
 }: CopyShareLinkProps) {
-  const [origin, setOrigin] = useState('');
+  const origin = useSyncExternalStore(
+    () => () => {},
+    () => window.location.origin,
+    () => ''
+  );
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setOrigin(window.location.origin);
-    }
-  }, []);
-
-  const shareUrl = `${origin || ''}/share/${shareId}`;
+  const shareUrl = `${origin}/share/${shareId}`;
 
   const handleCopy = () => {
     const textToCopy = shareUrl;
