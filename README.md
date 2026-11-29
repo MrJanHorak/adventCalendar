@@ -4,7 +4,7 @@ Create and share a personalized Advent calendar with 25 doors. Each door can con
 
 ## Getting started
 
-Requirements: Node.js 20.9 or later, npm, and a PostgreSQL database.
+Requirements: Node.js 20.19+ (20.x), 22.12+ (22.x), or 24+, npm, and a PostgreSQL database.
 
 1. Clone this repository and enter its folder.
 2. Create a `.env` file with:
@@ -59,4 +59,4 @@ This builds the app, starts an in-memory PostgreSQL-compatible test database, an
 
 ## Technology
 
-Next.js App Router, TypeScript, React, Tailwind CSS, NextAuth, Prisma, and PostgreSQL. Images are added with web links. Video embeds support YouTube and Vimeo.
+Next.js App Router, TypeScript, React, Tailwind CSS, NextAuth, Prisma, and PostgreSQL. Prisma uses its PostgreSQL driver adapter; `DATABASE_URL` is used for the application connection and Prisma CLI. The `@prisma/config` Effect override addresses a dependency advisory and should be reviewed when upgrading Prisma. Images are added with web links. Video embeds support YouTube and Vimeo.
