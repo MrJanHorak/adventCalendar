@@ -29,7 +29,7 @@ function SignInForm() {
       });
 
       if (result?.error) {
-        setError('Invalid email or password');
+        setError('Sign-in failed. Check your email and password, or try again later if you have made several attempts.');
         setLoading(false);
       } else if (result?.ok) {
         // Force a hard navigation to ensure session is properly set
@@ -63,7 +63,7 @@ function SignInForm() {
 
         <form onSubmit={handleSubmit} className='space-y-6'>
           {error && (
-            <div className='bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded-lg'>
+            <div role='alert' className='bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg'>
               {error}
             </div>
           )}
@@ -105,6 +105,8 @@ function SignInForm() {
               placeholder='••••••••'
             />
           </div>
+
+          <div className='text-right'><Link href='/auth/forgot-password' className='font-medium text-red-700 underline'>Forgot password?</Link></div>
 
           <button
             type='submit'

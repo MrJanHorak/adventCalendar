@@ -3,6 +3,7 @@ import Credentials from 'next-auth/providers/credentials';
 import { PrismaAdapter } from '@auth/prisma-adapter';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
+import { trustedClientIp, withinRateLimit } from '@/lib/auth-security';
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
@@ -22,10 +23,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         email: { label: 'Email', type: 'email' },
         password: { label: 'Password', type: 'password' },
       },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         if (typeof credentials?.email !== 'string' || typeof credentials?.password !== 'string') {
           return null;
         }
+
+        if (credentials.email.length > 254 || Buffer.byteLength(credentials.password, 'utf8') > 72) return null;
+        const allowed = await withinRateLimit('signin-account', credentials.email, 10, 15 * 60);
+        const ip = trustedClientIp(request);
+        const ipAllowed = !ip || await withinRateLimit('signin-ip', ip, 100, 15 * 60);
+        if (!allowed || !ipAllowed) return null;
 
         const user = await prisma.user.findUnique({
           where: { email: credentials.email.trim() },
@@ -48,6 +55,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           id: user.id,
           email: user.email,
           name: user.name,
+          sessionVersion: user.sessionVersion,
         };
       },
     }),
@@ -56,6 +64,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
+        token.sessionVersion = user.sessionVersion;
+      } else if (typeof token.id === 'string') {
+        const account = await prisma.user.findUnique({ where: { id: token.id }, select: { sessionVersion: true } });
+        if (!account || account.sessionVersion !== (token.sessionVersion ?? 0)) return null;
       }
       return token;
     },

@@ -20,3 +20,10 @@ declare module 'next-auth/jwt' {
 }
 
 export {};
+
+
+declare module 'next-auth' {
+  interface User {
+    sessionVersion?: number;
+  }
+}

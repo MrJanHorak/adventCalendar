@@ -22,6 +22,16 @@ Requirements: Node.js 20.19+ (20.x), 22.12+ (22.x), or 24+, npm, and a PostgreSQ
 
 For a local development database, `npx prisma migrate dev` can apply migrations. Do not use `prisma migrate reset` on a database containing data you want to keep.
 
+## Password recovery and sign-in protection
+
+Password recovery is optional until configured. Create a Resend account and a verified sender, then set `RESEND_API_KEY`, `RESET_EMAIL_FROM` (for example `Doorly Advent <noreply@example.com>`), and `APP_URL` (the exact public HTTPS origin, without a path) in the appropriate Vercel environment. Use a separate verified sender and preview URL as appropriate for preview testing. `NEXTAUTH_URL` is used as a fallback if `APP_URL` is absent. Never commit secrets or share them in tickets. Without the mail settings, the recovery page reports that recovery is not configured; existing sign-in still works after the migration.
+
+Reset links expire after 30 minutes, can be used once, and are stored as hashes. Resetting the password invalidates existing sessions. For privacy, reset requests give the same response whether or not an account exists; delivery failures are logged without tokens. Users must enter the email address with the same spelling and case used at registration. Test delivery, expired links, and login with a separate preview database and test account before production use.
+
+Sign-in attempts use shared PostgreSQL counters: 10 attempts per account per 15 minutes, plus 100 per IP on Vercel. All attempts count, including successful ones; after the limit, wait for the window to expire. Reset requests are limited separately. Vercel's `x-real-ip` is used only when Vercel provides it; other hosting environments have only the account-based limit. These safeguards cannot prevent every attack and can temporarily lock an account if someone targets it.
+
+**Deployment order:** back up and test against a separate Neon branch. Apply `20261130000000_account_security` with `npx prisma migrate deploy` to the intended database **before** deploying this code: sign-in will fail if the new tables and `User.sessionVersion` column are missing. The migration is additive. Vercel builds do not run migrations. Configure mail variables, deploy, and test with a disposable account; do not share credentials or reset links. Reset requests make database writes, so keep preview environments isolated from production data.
+
 ## Creating and sharing
 
 1. Create an account and sign in. New passwords must be at least eight characters and at most 72 UTF-8 bytes (bcrypt's limit); existing passwords remain valid.
@@ -41,7 +51,8 @@ Follow the [step-by-step database migration guide](docs/DATABASE_MIGRATION.md) b
 
 ## Checks
 
-- `npm test` runs date, authorization, URL validation, and contrast tests.
+- `npm test` runs date, authorization, recovery-email, URL validation, and contrast tests.
+- `node scripts/security-e2e.mjs` tests reset and shared sign-in limits against a disposable PGlite database.
 - `npx tsc --noEmit` checks TypeScript.
 - `npm run lint` runs ESLint.
 - `npm run build` generates the Prisma client and builds Next.js.

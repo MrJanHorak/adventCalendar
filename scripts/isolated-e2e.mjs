@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { chromium } from 'playwright';
@@ -71,6 +72,7 @@ async function main() {
     NEXTAUTH_URL: base,
     AUTH_URL: base,
     AUTH_TRUST_HOST: 'true',
+    RESEND_API_KEY: 'test-key-not-used', RESET_EMAIL_FROM: 'test@example.test', APP_URL: base,
   };
   const database = await PGlite.create();
   const dbServer = new PGLiteSocketServer({ db: database, host: '127.0.0.1', port: dbPort, maxConnections: 30 });
@@ -100,7 +102,6 @@ async function main() {
     await page.waitForURL('**/dashboard');
     await page.getByRole('heading', { name: 'My Calendars' }).waitFor();
     console.log('✓ Account signup, sign-in, and dashboard');
-
     await page.goto(`${base}/calendar/create`);
     await page.locator('#title').fill('A Test Calendar');
     await page.getByLabel('Calendar year').fill('2025');
@@ -196,6 +197,31 @@ async function main() {
     const opened = await database.query('SELECT COUNT(*)::int AS count FROM "OpenedDoor"');
     assert.equal(opened.rows[0].count, 0);
     console.log('✓ Future-door protection and read-only owner preview');
+
+    const unknownReset = await guest.request.post(`${base}/api/auth/forgot-password`, { data: { email: 'missing@example.test' } });
+    assert.equal(unknownReset.status(), 200);
+    const token = 'a'.repeat(64);
+    const hash = createHash('sha256').update(token).digest('hex');
+    const ownerId = (await database.query('SELECT id FROM "User" WHERE email = $1', ['owner@example.test'])).rows[0].id;
+    await database.query(`INSERT INTO "PasswordReset" (id, "userId", "tokenHash", "expiresAt") VALUES ($1, $2, $3, NOW() + INTERVAL '30 minutes')`, ['reset-test', ownerId, hash]);
+    const resetPage = await guest.newPage();
+    await resetPage.goto(`${base}/auth/reset-password?token=${token}`);
+    await resetPage.locator('#password').fill('new-secure-password');
+    await resetPage.locator('#confirm').fill('new-secure-password');
+    await resetPage.getByRole('button', { name: 'Update password' }).click();
+    await resetPage.getByRole('status').waitFor();
+    assert.equal(new URL(resetPage.url()).search, '');
+    const replay = await guest.request.post(`${base}/api/auth/reset-password`, { data: { token, password: 'another-secure-password' } });
+    assert.equal(replay.status(), 400);
+    const previousSession = await owner.request.get(`${base}/api/auth/session`);
+    assert.equal((await previousSession.json())?.user, undefined);
+    await page.goto(`${base}/auth/signin`);
+    await page.locator('#email').fill('owner@example.test');
+    await page.locator('#password').fill('new-secure-password');
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await page.waitForURL('**/dashboard');
+    await resetPage.close();
+    console.log('✓ One-use reset invalidates existing session and new password signs in');
 
     await page.goto(`${base}/dashboard`);
     await page.getByRole('heading', { name: 'My Calendars' }).waitFor();

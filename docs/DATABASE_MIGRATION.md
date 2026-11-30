@@ -53,3 +53,8 @@ After deployment:
 5. Check the production logs and repeat key checks with a test calendar. Guest browser progress does not sync between devices.
 
 If the rollout must be stopped, redeploy the previous application version and investigate. Do not assume that redeploying old code reverses the database changes; recovering data or schema may require the provider's backup/restore process. Test any recovery plan on a copy first.
+
+
+## Account recovery and sign-in protection
+
+The `20261130000000_account_security` migration adds a `User.sessionVersion` column and tables for hashed reset tokens and shared rate limits. It does not modify existing calendar content. Apply it **before deploying** the code that uses it; otherwise sign-in fails. Follow the backup, target verification, and `npx prisma migrate deploy` steps above. Rehearse on a separate Neon branch and keep preview writes away from production. See the README for the required recovery email settings. The Vercel build does not apply the migration.
