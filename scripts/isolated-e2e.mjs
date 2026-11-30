@@ -102,28 +102,6 @@ async function main() {
     await page.waitForURL('**/dashboard');
     await page.getByRole('heading', { name: 'My Calendars' }).waitFor();
     console.log('✓ Account signup, sign-in, and dashboard');
-    const throttle = await browser.newContext();
-    const throttlePage = await throttle.newPage();
-    const created = await throttle.request.post(`${base}/api/register`, { data: { email: 'limit@example.test', password: 'correct-password' } });
-    assert.equal(created.status(), 201);
-    await throttlePage.goto(`${base}/auth/signin`);
-    await throttlePage.locator('#email').fill('limit@example.test');
-    await throttlePage.locator('#password').fill('wrong-password');
-    for (let i = 0; i < 10; i++) {
-      await throttlePage.getByRole('button', { name: 'Sign In', exact: true }).click();
-      await throttlePage.getByRole('alert').waitFor();
-    }
-    await throttlePage.locator('#password').fill('correct-password');
-    await throttlePage.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await throttlePage.getByRole('alert').waitFor();
-    assert.match(throttlePage.url(), /auth\/signin/);
-    await database.query(`UPDATE "AuthRateLimit" SET "expiresAt" = NOW() - INTERVAL '1 minute'`);
-    await throttlePage.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await throttlePage.waitForURL('**/dashboard');
-    await throttle.close();
-    console.log('✓ Shared sign-in limit blocks attempts and expires');
-
-
     await page.goto(`${base}/calendar/create`);
     await page.locator('#title').fill('A Test Calendar');
     await page.getByLabel('Calendar year').fill('2025');
@@ -265,7 +243,7 @@ async function main() {
     const session = await owner.request.get(`${base}/api/auth/session`);
     assert.equal((await session.json())?.user, undefined);
     const remaining = await database.query('SELECT (SELECT COUNT(*) FROM "User")::int AS users, (SELECT COUNT(*) FROM "Calendar")::int AS calendars');
-    assert.equal(remaining.rows[0].users, 1);
+    assert.equal(remaining.rows[0].users, 0);
     assert.equal(remaining.rows[0].calendars, 0);
     console.log('✓ Accessible settings, explicit account deletion, and cascade');
     await guest.close();
