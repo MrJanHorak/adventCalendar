@@ -15,10 +15,12 @@ model User {
   email         String    @unique
   emailVerified DateTime?
   password      String
+  sessionVersion Int      @default(0)
   image         String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
+  passwordReset PasswordReset?
   calendars     Calendar[]
   openedDoors   OpenedDoor[]
 }
@@ -135,4 +137,22 @@ enum DecorationType {
   CANDLE
   AURORA
   RIBBONS
+}
+
+// Reset tokens are stored as hashes and consumed once.
+model PasswordReset {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Shared fixed-window counters; keys contain hashes, never raw email addresses.
+model AuthRateLimit {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+  @@index([expiresAt])
 }

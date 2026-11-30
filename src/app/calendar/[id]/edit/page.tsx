@@ -1603,7 +1603,7 @@ export default function EditCalendar({
 
           {/* Entry Editor */}
           {selectedDay !== null && (
-            <div onChangeCapture={(event) => { if (!(event.target as HTMLElement).hasAttribute('data-copy-control')) setEntryDirty(true); }} className='min-w-0 bg-white rounded-2xl shadow-lg p-6 border-2 border-red-200'>
+            <div onChangeCapture={(event) => { if (!(event.target as HTMLElement).hasAttribute('data-copy-control')) setEntryDirty(true); }} className='min-w-0 bg-white rounded-2xl shadow-lg p-4 sm:p-6 border-2 border-red-200'>
               <p className='text-sm text-gray-600 mb-2' role='status'>{entryDirty ? 'Unsaved changes' : calendar.entries.some((entry) => entry.day === selectedDay) ? 'Saved' : 'New entry'}</p>
               <h3 className='text-2xl font-bold text-gray-800 mb-4'>
                 Day {selectedDay}
@@ -1727,7 +1727,7 @@ export default function EditCalendar({
                         <button type='button' onClick={() => setPreviewContent(!previewContent)} aria-pressed={previewContent} className='rounded border border-blue-600 bg-white px-3 py-2 text-blue-800'>{previewContent ? 'Write' : 'Preview'}</button>
                       </div>
                       {!previewContent && <div className='flex flex-wrap gap-2'><label htmlFor='inline-link' className='sr-only'>Link URL</label><input id='inline-link' data-copy-control type='url' value={inlineLink} onChange={(event) => setInlineLink(event.target.value)} placeholder='https://example.com' className='min-w-0 flex-1 rounded border border-gray-400 bg-white px-3 py-2 text-gray-900' /><button type='button' onClick={insertInlineLink} className='rounded border border-gray-400 bg-white px-3 py-2'>Add link</button></div>}
-                      <p className='text-xs text-gray-600'>Select text before using a button. Links must start with http:// or https://.</p>
+                      <p id='formatting-help' className='text-sm text-gray-700'>Select text, then choose bold or italic. You can also use Ctrl/⌘+B or Ctrl/⌘+I while writing. For a link, select its text, enter an address beginning with http:// or https://, then choose Add link.</p>
                     </div>
                   )}
                   <div
@@ -1855,7 +1855,7 @@ export default function EditCalendar({
                         {previewContent && formData.contentFormat === 'markdown' ? (
                           <div aria-label='Message preview'><EntryContent content={formData.content} format={formData.contentFormat} /></div>
                         ) : (
-                          <textarea id='entry-content' ref={contentRef} value={formData.content} onChange={(event) => setFormData({ ...formData, content: event.target.value })} placeholder='Enter your message, poem, or description' className='w-full min-h-40 bg-transparent focus:outline-none resize-y border-0' style={{ font: 'inherit', color: 'inherit', textAlign: 'inherit' }} />
+                          <textarea id='entry-content' ref={contentRef} aria-describedby={formData.contentFormat === 'markdown' ? 'formatting-help' : undefined} onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && !event.altKey && ['b', 'i'].includes(event.key.toLowerCase())) { if (formData.contentFormat !== 'markdown') return; event.preventDefault(); if (event.key.toLowerCase() === 'b') wrapSelection('**', '**', 'bold text'); else wrapSelection('*', '*', 'italic text'); } }} value={formData.content} onChange={(event) => setFormData({ ...formData, content: event.target.value })} placeholder='Enter your message, poem, or description' className='w-full min-h-40 bg-transparent focus:outline-none resize-y border-0' style={{ font: 'inherit', color: 'inherit', textAlign: 'inherit' }} />
                         )}
                       </div>
                     </div>

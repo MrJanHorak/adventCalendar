@@ -25,5 +25,6 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run lint
+      - run: node scripts/security-e2e.mjs
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
