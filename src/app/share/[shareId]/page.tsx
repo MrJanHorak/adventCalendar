@@ -343,8 +343,7 @@ export default function SharedCalendar({
               Created by {calendar.user.name}
             </p>
           )}
-          <p className='mt-4' style={{ color: calendar.textColor || '#111827' }}>Doors open at midnight in {calendar.timeZone}, December {calendar.seasonYear}. Past doors remain available.</p>
-          {!isOwner && <p className='mt-2' style={{ color: calendar.textColor || '#111827' }}>{openedDoors.length} of 25 doors opened{!calendar.signedIn ? ' · Progress is saved in this browser' : ''}</p>}
+          {isOwner && <p className='mt-4' style={{ color: calendar.textColor || '#111827' }}>Doors open at midnight in {calendar.timeZone}, December {calendar.seasonYear}. Past doors remain available.</p>}
           {ownerPreview && isOwner && (
             <div className='mt-4 inline-block bg-blue-100 border-2 border-blue-300 text-blue-700 px-6 py-3 rounded-lg font-semibold'>
               🔓 Owner Preview Mode - All doors unlocked for testing
