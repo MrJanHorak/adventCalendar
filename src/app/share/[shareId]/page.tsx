@@ -7,6 +7,7 @@ import Image from 'next/image';
 import { getThemeStyles, getButtonStyles } from '@/lib/themes';
 import { isSafeWebUrl, isSafeVideoUrl } from '@/lib/safe-urls';
 import { entryFontStack } from '@/lib/fonts';
+import { contrastRatio } from '@/lib/contrast';
 import EntryContent from '@/components/EntryContent';
 import SnowfallDecoration from '@/components/decorations/SnowfallDecoration';
 import LightsDecoration from '@/components/decorations/LightsDecoration';
@@ -369,67 +370,42 @@ export default function SharedCalendar({
               borderRadius: calendar.dateBorderRadius || '16px',
             };
 
-            if (hasEntry) {
-              const isGradient =
-                (calendar.dateButtonStyle || 'gradient') === 'gradient';
-              if (isOpened) {
-                // Opened state
-                if (
-                  isGradient &&
-                  calendar.dateOpenedPrimaryColor &&
-                  calendar.dateOpenedSecondaryColor
-                ) {
-                  style.backgroundImage = `linear-gradient(135deg, ${calendar.dateOpenedPrimaryColor}, ${calendar.dateOpenedSecondaryColor})`;
-                } else if (calendar.dateOpenedPrimaryColor) {
-                  style.backgroundColor = calendar.dateOpenedPrimaryColor;
-                } else {
-                  style.backgroundColor = calendar.secondaryColor || '#16a34a';
-                }
-                style.color = calendar.dateTextColor || '#ffffff';
-              } else if (canOpen) {
-                // Unopened but available
-                if (
-                  isGradient &&
-                  calendar.datePrimaryColor &&
-                  calendar.dateSecondaryColor
-                ) {
-                  style.backgroundImage = `linear-gradient(135deg, ${calendar.datePrimaryColor}, ${calendar.dateSecondaryColor})`;
-                } else if (calendar.datePrimaryColor) {
-                  style.backgroundColor = calendar.datePrimaryColor;
-                } else {
-                  style.backgroundColor = calendar.primaryColor || '#dc2626';
-                }
-                style.color = calendar.dateTextColor || '#ffffff';
-              } else {
-                // Not available yet
-                style.backgroundColor =
-                  calendar.dateUnavailableColor || '#d1d5db';
-                style.color = '#6b7280';
-              }
+            if (!canOpen) {
+              // Empty and locked doors share the same appearance for visitors.
+              const candidate = calendar.dateUnavailableColor || '#d1d5db';
+              const background = contrastRatio('#000000', candidate) === null ? '#d1d5db' : candidate;
+              style.backgroundColor = background;
+              style.color = (contrastRatio('#000000', background) ?? 0) >= (contrastRatio('#ffffff', background) ?? 0) ? '#000000' : '#ffffff';
             } else {
-              // No entry
-              style.backgroundColor =
-                calendar.dateUnavailableColor || '#d1d5db';
-              style.color = '#9ca3af';
+              const isGradient = (calendar.dateButtonStyle || 'gradient') === 'gradient';
+              const primary = isOpened ? calendar.dateOpenedPrimaryColor : calendar.datePrimaryColor;
+              const secondary = isOpened ? calendar.dateOpenedSecondaryColor : calendar.dateSecondaryColor;
+              if (isGradient && primary && secondary) {
+                style.backgroundImage = `linear-gradient(135deg, ${primary}, ${secondary})`;
+              } else {
+                style.backgroundColor = primary || (isOpened ? calendar.secondaryColor || '#16a34a' : calendar.primaryColor || '#dc2626');
+              }
+              style.color = calendar.dateTextColor || '#ffffff';
             }
+            const status = !canOpen
+              ? (isOwner && !hasEntry ? 'no entry yet' : 'unavailable')
+              : isOpened ? 'opened' : 'ready to open';
 
             return (
               <button
                 key={day}
                 onClick={() => handleDayClick(day)}
                 disabled={!hasEntry || !canOpen}
-                aria-label={`Day ${day}: ${!hasEntry ? 'no entry yet' : !canOpen ? `opens December ${day}, ${calendar.seasonYear} (${calendar.timeZone})` : isOpened ? 'opened' : 'ready to open'}`}
-                title={!hasEntry ? 'No entry yet' : !canOpen ? `Opens December ${day}, ${calendar.seasonYear} (${calendar.timeZone})` : isOpened ? 'Opened' : 'Ready to open'}
+                aria-label={`Day ${day}: ${status}`}
+                title={status}
                 style={style}
-                className={`aspect-square font-bold text-2xl transition-all transform hover:scale-105 shadow-lg ${
-                  !hasEntry || !canOpen
-                    ? 'opacity-50 cursor-not-allowed'
-                    : ''
+                className={`aspect-square font-bold text-2xl transition-all shadow-lg ${
+                  !canOpen ? 'cursor-not-allowed' : 'hover:scale-105'
                 }`}
               >
                 <div className='flex flex-col items-center justify-center h-full'>
                   <span>{day}</span>
-                  <span aria-hidden='true' className='text-xs sm:text-sm font-normal'>{!hasEntry ? 'Empty' : !canOpen ? '🔒' : isOpened ? '✓ Opened' : 'Open'}</span>
+                  <span aria-hidden='true' className='text-xs sm:text-sm font-normal'>{!canOpen ? (isOwner && !hasEntry ? 'Empty' : '🔒') : isOpened ? '✓ Opened' : 'Open'}</span>
                 </div>
               </button>
             );
