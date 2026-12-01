@@ -189,7 +189,7 @@ async function main() {
     assert.equal(await empty.isDisabled(), true);
     const appearance = (button) => button.evaluate((element) => {
       const css = getComputedStyle(element);
-      return { color: css.color, background: css.backgroundColor, opacity: css.opacity, label: element.innerText.replace(/\\d+/g, '').trim() };
+      return { color: css.color, background: css.backgroundColor, opacity: css.opacity, label: element.querySelector('span[aria-hidden]')?.textContent };
     });
     assert.deepEqual(await appearance(locked), await appearance(empty), 'future and empty doors have the same appearance');
     assert.equal((await appearance(empty)).opacity, '1');
