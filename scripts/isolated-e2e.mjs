@@ -183,7 +183,17 @@ async function main() {
     const changed = await owner.request.patch(`${base}/api/calendars/${calendarId}`, { data: { seasonYear: 2099 } });
     assert.equal(changed.status(), 200);
     await visitor.reload();
-    assert.equal(await visitor.getByRole('button', { name: /Day 1: opens December/ }).isDisabled(), true);
+    const locked = visitor.getByRole('button', { name: 'Day 1: unavailable' });
+    const empty = visitor.getByRole('button', { name: 'Day 3: unavailable' });
+    assert.equal(await locked.isDisabled(), true);
+    assert.equal(await empty.isDisabled(), true);
+    const appearance = (button) => button.evaluate((element) => {
+      const css = getComputedStyle(element);
+      return { color: css.color, background: css.backgroundColor, opacity: css.opacity, label: element.innerText.replace(/\\d+/g, '').trim() };
+    });
+    assert.deepEqual(await appearance(locked), await appearance(empty), 'future and empty doors have the same appearance');
+    assert.equal((await appearance(empty)).opacity, '1');
+    assert.notEqual((await appearance(empty)).color, (await appearance(empty)).background);
     const metadata = await guest.request.get(`${base}/api/share/${shareId}`);
     assert.equal((await metadata.text()).includes('Merry Christmas'), false);
     const forbidden = await guest.request.post(`${base}/api/share/${shareId}/open`, { data: { day: 1, preview: true } });
@@ -192,6 +202,7 @@ async function main() {
     assert.equal(unauthorizedEdit.status(), 401);
     await page.goto(`${base}${previewPath}`);
     await page.getByText('Owner Preview Mode').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Day 3: no entry yet' }).isDisabled(), true);
     await page.getByRole('button', { name: 'Day 1: ready to open' }).click();
     await page.getByRole('dialog').waitFor();
     const opened = await database.query('SELECT COUNT(*)::int AS count FROM "OpenedDoor"');
